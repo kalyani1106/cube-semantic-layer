@@ -1,0 +1,302 @@
+[
+  {
+    "question": "Compare average salaries across departments.",
+    "http_status": 200,
+    "body": {
+      "question": "Compare average salaries across departments.",
+      "status": "success",
+      "intent": "Compare average salaries across departments",
+      "explanation": "Calculating average salaries by department using emp.average_salary measure.",
+      "generated_cube_query": {
+        "measures": [
+          "emp.average_salary"
+        ],
+        "dimensions": [
+          "emp.department"
+        ],
+        "limit": 100,
+        "order": [
+          [
+            "emp.average_salary",
+            "asc"
+          ]
+        ]
+      },
+      "results": [
+        {
+          "emp.department": "Sales",
+          "emp.average_salary": "45000.000000000000"
+        },
+        {
+          "emp.department": "HR",
+          "emp.average_salary": "50000.000000000000"
+        },
+        {
+          "emp.department": "Marketing",
+          "emp.average_salary": "55000.000000000000"
+        },
+        {
+          "emp.department": "Finance",
+          "emp.average_salary": "60000.000000000000"
+        },
+        {
+          "emp.department": "IT",
+          "emp.average_salary": "70000.000000000000"
+        }
+      ],
+      "row_count": 5
+    }
+  },
+  {
+    "question": "Which city has the most customers?",
+    "http_status": 200,
+    "body": {
+      "question": "Which city has the most customers?",
+      "status": "success",
+      "intent": "Find city with most customers",
+      "explanation": "City with most customers found in the Cube Core catalog",
+      "generated_cube_query": {
+        "measures": [
+          "customers.count"
+        ],
+        "dimensions": [
+          "customers.city"
+        ],
+        "limit": 100
+      },
+      "results": [
+        {
+          "customers.city": "Visakhapatnam",
+          "customers.count": "1"
+        },
+        {
+          "customers.city": "Pune",
+          "customers.count": "1"
+        },
+        {
+          "customers.city": "Bengaluru",
+          "customers.count": "1"
+        },
+        {
+          "customers.city": "Chennai",
+          "customers.count": "1"
+        },
+        {
+          "customers.city": "Hyderabad",
+          "customers.count": "1"
+        }
+      ],
+      "row_count": 5
+    }
+  },
+  {
+    "question": "Show total sales revenue for orders placed between 2026-01-01 and 2026-12-31.",
+    "http_status": 200,
+    "body": {
+      "question": "Show total sales revenue for orders placed between 2026-01-01 and 2026-12-31.",
+      "status": "success",
+      "intent": "Show total sales revenue for orders placed between 2026-01-01 and 2026-12-31",
+      "explanation": "Calculating total sales revenue for orders within the specified date range.",
+      "generated_cube_query": {
+        "measures": [
+          "orders.total_revenue"
+        ],
+        "dimensions": [
+          "orders.order_date"
+        ],
+        "limit": 100,
+        "timeDimensions": [
+          {
+            "dimension": "orders.order_date",
+            "granularity": "year"
+          }
+        ],
+        "filters": [
+          {
+            "member": "orders.order_date",
+            "operator": "inDateRange",
+            "values": [
+              "2026-01-01",
+              "2026-12-31"
+            ]
+          }
+        ]
+      },
+      "results": [
+        {
+          "orders.order_date": "2026-07-20T00:00:00.000",
+          "orders.order_date.year": "2026-01-01T00:00:00.000",
+          "orders.total_revenue": "65000.00"
+        },
+        {
+          "orders.order_date": "2026-07-21T00:00:00.000",
+          "orders.order_date.year": "2026-01-01T00:00:00.000",
+          "orders.total_revenue": "1600.00"
+        },
+        {
+          "orders.order_date": "2026-07-22T00:00:00.000",
+          "orders.order_date.year": "2026-01-01T00:00:00.000",
+          "orders.total_revenue": "4500.00"
+        },
+        {
+          "orders.order_date": "2026-07-23T00:00:00.000",
+          "orders.order_date.year": "2026-01-01T00:00:00.000",
+          "orders.total_revenue": "4500.00"
+        },
+        {
+          "orders.order_date": "2026-07-24T00:00:00.000",
+          "orders.order_date.year": "2026-01-01T00:00:00.000",
+          "orders.total_revenue": "7000.00"
+        }
+      ],
+      "row_count": 5
+    }
+  },
+  {
+    "question": "Rank product categories by total revenue.",
+    "http_status": 200,
+    "body": {
+      "question": "Rank product categories by total revenue.",
+      "status": "success",
+      "intent": "Rank product categories by total revenue",
+      "explanation": "Calculating total revenue by product category using the orders table and products table.",
+      "generated_cube_query": {
+        "measures": [
+          "products.count",
+          "orders.total_revenue"
+        ],
+        "dimensions": [
+          "products.category"
+        ],
+        "limit": 100,
+        "order": [
+          [
+            "orders.total_revenue",
+            "desc"
+          ]
+        ]
+      },
+      "results": [
+        {
+          "products.category": "Electronics",
+          "products.count": "3",
+          "orders.total_revenue": "71100.00"
+        },
+        {
+          "products.category": "Furniture",
+          "products.count": "2",
+          "orders.total_revenue": "11500.00"
+        }
+      ],
+      "row_count": 2
+    }
+  },
+  {
+    "question": "Compare order counts and revenue by customer city.",
+    "http_status": 200,
+    "body": {
+      "question": "Compare order counts and revenue by customer city.",
+      "status": "success",
+      "intent": "Compare order counts and revenue by customer city",
+      "explanation": "Comparing order counts and revenue by customer city is a valid request. The query will group orders by customer city and calculate the total order count and revenue for each city.",
+      "generated_cube_query": {
+        "measures": [
+          "orders.total_orders",
+          "orders.total_revenue"
+        ],
+        "dimensions": [
+          "customers.city"
+        ],
+        "limit": 100
+      },
+      "results": [
+        {
+          "customers.city": "Bengaluru",
+          "orders.total_orders": "1",
+          "orders.total_revenue": "4500.00"
+        },
+        {
+          "customers.city": "Chennai",
+          "orders.total_orders": "1",
+          "orders.total_revenue": "4500.00"
+        },
+        {
+          "customers.city": "Hyderabad",
+          "orders.total_orders": "1",
+          "orders.total_revenue": "65000.00"
+        },
+        {
+          "customers.city": "Pune",
+          "orders.total_orders": "1",
+          "orders.total_revenue": "7000.00"
+        },
+        {
+          "customers.city": "Visakhapatnam",
+          "orders.total_orders": "1",
+          "orders.total_revenue": "1600.00"
+        }
+      ],
+      "row_count": 5
+    }
+  },
+  {
+    "question": "Which employees earn above the average salary?",
+    "http_status": 422,
+    "body": {
+      "detail": "Unsupported calculation: Cross-row subquery comparisons against dynamic dataset averages require specialized calculated members. This query cannot be computed in a single standard Cube query. A new semantic measure or model definition would be required."
+    }
+  },
+  {
+    "question": "Show monthly revenue trends for the available period.",
+    "http_status": 200,
+    "body": {
+      "question": "Show monthly revenue trends for the available period.",
+      "status": "success",
+      "intent": "Show monthly revenue trends for the available period",
+      "explanation": "Calculating monthly revenue trends using the available period",
+      "generated_cube_query": {
+        "measures": [
+          "orders.total_revenue"
+        ],
+        "dimensions": [
+          "orders.order_date"
+        ],
+        "limit": 100,
+        "timeDimensions": [
+          {
+            "dimension": "orders.order_date",
+            "granularity": "month"
+          }
+        ]
+      },
+      "results": [
+        {
+          "orders.order_date": "2026-07-23T00:00:00.000",
+          "orders.order_date.month": "2026-07-01T00:00:00.000",
+          "orders.total_revenue": "4500.00"
+        },
+        {
+          "orders.order_date": "2026-07-22T00:00:00.000",
+          "orders.order_date.month": "2026-07-01T00:00:00.000",
+          "orders.total_revenue": "4500.00"
+        },
+        {
+          "orders.order_date": "2026-07-24T00:00:00.000",
+          "orders.order_date.month": "2026-07-01T00:00:00.000",
+          "orders.total_revenue": "7000.00"
+        },
+        {
+          "orders.order_date": "2026-07-20T00:00:00.000",
+          "orders.order_date.month": "2026-07-01T00:00:00.000",
+          "orders.total_revenue": "65000.00"
+        },
+        {
+          "orders.order_date": "2026-07-21T00:00:00.000",
+          "orders.order_date.month": "2026-07-01T00:00:00.000",
+          "orders.total_revenue": "1600.00"
+        }
+      ],
+      "row_count": 5
+    }
+  }
+]

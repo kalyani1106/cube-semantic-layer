@@ -1,0 +1,76 @@
+cubes:
+  - name: support_tickets
+    description: "Customer support tickets, channels, resolution metrics, and JSON device telemetry stored in MySQL secondary database."
+    sql_table: analytics_secondary.support_tickets
+    data_source: secondary
+
+    joins: []
+
+    dimensions:
+      - name: ticket_id
+        sql: ticket_id
+        type: number
+        primary_key: true
+        description: "Unique ticket identifier."
+
+      - name: customer_id
+        sql: customer_id
+        type: number
+        description: "Customer identifier associated with the support ticket."
+
+      - name: subject
+        sql: subject
+        type: string
+        description: "Summary subject line of the customer issue."
+
+      - name: channel
+        sql: channel
+        type: string
+        description: "Support channel: email, chat, phone, or web."
+
+      - name: priority
+        sql: priority
+        type: string
+        description: "Ticket urgency priority: low, medium, high, urgent."
+
+      - name: status
+        sql: status
+        type: string
+        description: "Current ticket lifecycle status: open, resolved, or closed."
+
+      - name: device_category
+        sql: "JSON_UNQUOTE(JSON_EXTRACT(attributes, '$.device'))"
+        type: string
+        description: "Device type extracted from semi-structured JSON telemetry attributes."
+
+      - name: issue_category
+        sql: "JSON_UNQUOTE(JSON_EXTRACT(attributes, '$.category'))"
+        type: string
+        description: "Category extracted from semi-structured JSON telemetry attributes."
+
+      - name: created_at
+        sql: created_at
+        type: time
+        description: "Timestamp when the support ticket was opened."
+
+    measures:
+      - name: count
+        type: count
+        description: "Total number of support tickets."
+
+      - name: average_satisfaction
+        sql: satisfaction_score
+        type: avg
+        description: "Average customer satisfaction rating (1 to 5 scale)."
+
+      - name: average_resolution_time
+        sql: resolution_time_hours
+        type: avg
+        description: "Average resolution duration in hours."
+
+      - name: total_resolution_time
+        sql: resolution_time_hours
+        type: sum
+        description: "Total resolution duration in hours across tickets."
+
+    pre_aggregations: []

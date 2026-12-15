@@ -1,0 +1,68 @@
+cubes:
+  - name: customer_reviews
+    description: "Customer feedback and ratings for products, including review ratings, summary titles, and verified purchase status."
+    sql_table: customer_reviews
+    data_source: default
+
+    joins:
+      - name: customers
+        relationship: many_to_one
+        sql: "{CUBE}.customer_id = {customers}.customer_id"
+
+      - name: products
+        relationship: many_to_one
+        sql: "{CUBE}.product_id = {products}.product_id"
+
+    dimensions:
+      - name: review_id
+        sql: review_id
+        type: number
+        primary_key: true
+        description: "Unique identifier for each review."
+
+      - name: customer_id
+        sql: customer_id
+        type: number
+        description: "Identifier of the customer who wrote the review."
+
+      - name: product_id
+        sql: product_id
+        type: number
+        description: "Identifier of the reviewed product."
+
+      - name: rating
+        sql: rating
+        type: number
+        description: "Numerical rating score from 1 (lowest) to 5 (highest)."
+
+      - name: review_title
+        sql: review_title
+        type: string
+        description: "Summary title or headline of the customer review."
+
+      - name: review_date
+        sql: review_date
+        type: time
+        description: "Date on which the review was submitted."
+
+      - name: verified_purchase
+        sql: verified_purchase
+        type: string
+        description: "Indicates whether the reviewer is a verified purchaser (Yes or No)."
+
+    measures:
+      - name: count
+        type: count
+        description: "Total number of customer reviews."
+
+      - name: total_reviews
+        sql: review_id
+        type: countDistinct
+        description: "Count of distinct product reviews."
+
+      - name: average_rating
+        sql: rating
+        type: avg
+        description: "Average customer rating score (1 to 5 stars)."
+
+    pre_aggregations: []

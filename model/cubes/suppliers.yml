@@ -1,0 +1,45 @@
+cubes:
+- name: suppliers
+  description: Suppliers delivering hardware and electronic components.
+  sql_table: suppliers
+  data_source: default
+  joins: []
+  dimensions:
+  - name: supplier_id
+    sql: supplier_id
+    type: number
+    primary_key: true
+    description: Field supplier_id from suppliers.
+  - name: supplier_name
+    sql: supplier_name
+    type: string
+    description: Field supplier_name from suppliers.
+  - name: country
+    sql: country
+    type: string
+    description: Country where the supplier headquarters is located.
+  - name: city
+    sql: city
+    type: string
+    description: Field city from suppliers.
+  - name: rating
+    sql: rating
+    type: number
+    description: Performance score of the supplier on a 1-5 scale.
+  measures:
+  - name: count
+    type: count
+    description: Total count of suppliers records.
+  - name: unique_suppliers
+    type: countDistinct
+    sql: supplier_id
+    description: Count of distinct suppliers records by supplier_id.
+  - name: total_rating
+    type: sum
+    sql: rating
+    description: Total sum of rating across suppliers.
+  - name: average_rating
+    type: avg
+    sql: rating
+    description: Average of rating across suppliers.
+  pre_aggregations: []

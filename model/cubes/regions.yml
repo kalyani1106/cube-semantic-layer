@@ -1,0 +1,30 @@
+
+cubes:
+  - name: regions
+    description: "Regional reference data for organizing business operations."
+    sql_table: regions
+    data_source: default
+
+    dimensions:
+      - name: region_id
+        sql: region_id
+        type: number
+        primary_key: true
+        description: "Unique identifier for each region."
+
+      - name: region_name
+        sql: region_name
+        type: string
+        description: "Name of the business region."
+
+      - name: manager_name
+        sql: manager_name
+        type: string
+        description: "Name of the manager responsible for the region."
+
+    measures:
+      - name: count
+        type: count
+        description: "Number of regional records."
+
+    pre_aggregations: []

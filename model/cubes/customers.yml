@@ -1,0 +1,39 @@
+﻿cubes:
+  - name: customers
+    description: "Customer master data used for customer segmentation and sales analysis."
+    sql_table: customers
+    data_source: default
+
+    joins:
+      - name: customer_department_mapping
+        relationship: one_to_one
+        sql: "{CUBE}.customer_id = {customer_department_mapping}.customer_id"
+
+    dimensions:
+      - name: customer_id
+        sql: customer_id
+        type: number
+        primary_key: true
+
+      - name: customer_name
+        sql: customer_name
+        type: string
+
+      - name: city
+        sql: city
+        type: string
+
+      - name: age
+        sql: age
+        type: number
+
+      - name: department
+        sql: "{customer_department_mapping.department}"
+        type: string
+        description: "Demonstration department assigned to the customer."
+
+    measures:
+      - name: count
+        type: count
+
+    pre_aggregations: []

@@ -1,0 +1,56 @@
+cubes:
+  - name: marketing_campaigns
+    description: "Marketing campaigns, budget, spend, and conversion performance stored in MySQL secondary database."
+    sql_table: analytics_secondary.marketing_campaigns
+    data_source: secondary
+
+    joins: []
+
+    dimensions:
+      - name: campaign_id
+        sql: campaign_id
+        type: number
+        primary_key: true
+        description: "Unique campaign identifier."
+
+      - name: campaign_name
+        sql: campaign_name
+        type: string
+        description: "Marketing campaign title."
+
+      - name: channel
+        sql: channel
+        type: string
+        description: "Advertising acquisition channel: Social, Search, Email, Video."
+
+      - name: start_date
+        sql: start_date
+        type: time
+        description: "Date when campaign launched."
+
+    measures:
+      - name: count
+        type: count
+        description: "Total number of marketing campaigns."
+
+      - name: total_budget
+        sql: budget
+        type: sum
+        description: "Total allocated budget across campaigns."
+
+      - name: total_spend
+        sql: spend
+        type: sum
+        description: "Total actual spend across campaigns."
+
+      - name: total_conversions
+        sql: conversions
+        type: sum
+        description: "Total converted customers attributed to campaigns."
+
+      - name: average_spend
+        sql: spend
+        type: avg
+        description: "Average spend per marketing campaign."
+
+    pre_aggregations: []

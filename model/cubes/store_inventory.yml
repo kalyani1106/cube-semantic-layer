@@ -1,0 +1,68 @@
+cubes:
+  - name: store_inventory
+    description: "Store-level inventory tracking stock quantities, reorder thresholds, and restocking dates for products across stores."
+    sql_table: store_inventory
+    data_source: default
+
+    joins:
+      - name: stores
+        relationship: many_to_one
+        sql: "{CUBE}.store_id = {stores}.store_id"
+
+      - name: products
+        relationship: many_to_one
+        sql: "{CUBE}.product_id = {products}.product_id"
+
+    dimensions:
+      - name: inventory_id
+        sql: inventory_id
+        type: number
+        primary_key: true
+        description: "Unique identifier for each store inventory entry."
+
+      - name: store_id
+        sql: store_id
+        type: number
+        description: "Foreign key referencing the store."
+
+      - name: product_id
+        sql: product_id
+        type: number
+        description: "Foreign key referencing the product."
+
+      - name: stock_quantity
+        sql: stock_quantity
+        type: number
+        description: "Current available units of the product in this store."
+
+      - name: reorder_threshold
+        sql: reorder_threshold
+        type: number
+        description: "Minimum inventory level that triggers replenishment."
+
+      - name: last_restocked_date
+        sql: last_restocked_date
+        type: time
+        description: "Date when the inventory was most recently replenished."
+
+    measures:
+      - name: count
+        type: count
+        description: "Total inventory record count."
+
+      - name: total_stock
+        sql: stock_quantity
+        type: sum
+        description: "Total stock quantity across stores and products."
+
+      - name: average_stock
+        sql: stock_quantity
+        type: avg
+        description: "Average stock quantity per inventory entry."
+
+      - name: total_inventory_value
+        sql: "{CUBE}.stock_quantity * {products.price}"
+        type: sum
+        description: "Total monetary valuation of current inventory based on product unit price."
+
+    pre_aggregations: []

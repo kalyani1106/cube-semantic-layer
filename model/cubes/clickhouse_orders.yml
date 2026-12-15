@@ -1,0 +1,44 @@
+
+cubes:
+  - name: clickhouse_orders
+    description: "Order analytics powered by ClickHouse."
+    sql_table: analytics.orders
+    data_source: clickhouse
+
+    dimensions:
+      - name: order_id
+        sql: order_id
+        type: number
+        primary_key: true
+
+      - name: customer_name
+        sql: customer_name
+        type: string
+
+      - name: city
+        sql: city
+        type: string
+
+      - name: product
+        sql: product
+        type: string
+
+      - name: order_date
+        sql: order_date
+        type: time
+
+    measures:
+      - name: total_orders
+        type: count
+
+      - name: total_revenue
+        sql: amount
+        type: sum
+
+      - name: average_order_amount
+        sql: amount
+        type: avg
+
+      - name: maximum_order_amount
+        sql: amount
+        type: max

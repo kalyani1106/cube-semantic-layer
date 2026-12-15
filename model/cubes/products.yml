@@ -1,0 +1,42 @@
+
+cubes:
+  - name: products
+    description: "Product catalog containing product names, categories, and unit prices for sales analysis."
+    sql_table: products
+    data_source: default
+
+    joins: []
+
+    dimensions:
+      - name: product_id
+        sql: product_id
+        type: number
+        primary_key: true
+        description: "Unique identifier for each product."
+
+      - name: product_name
+        sql: product_name
+        type: string
+        description: "Name of the product."
+
+      - name: category
+        sql: category
+        type: string
+        description: "Business category to which the product belongs."
+
+      - name: price
+        sql: price
+        type: number
+        description: "Unit selling price of the product."
+
+    measures:
+      - name: count
+        type: count
+        description: "Number of product records."
+
+      - name: total_price
+        sql: price
+        type: sum
+        description: "Sum of unit prices across product records; not total sales revenue."
+
+    pre_aggregations: []

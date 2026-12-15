@@ -1,0 +1,81 @@
+cubes:
+  - name: stores
+    description: "Physical retail stores and brand outlets in the mall, including location, floor, category, square footage, and rent."
+    sql_table: stores
+    data_source: default
+
+    joins: []
+
+    dimensions:
+      - name: store_id
+        sql: store_id
+        type: number
+        primary_key: true
+        description: "Unique identifier for each mall store."
+
+      - name: store_name
+        sql: store_name
+        type: string
+        description: "Name of the retail store or brand outlet."
+
+      - name: floor_number
+        sql: floor_number
+        type: number
+        description: "Mall floor number where the store is located (e.g. 1, 2, 3)."
+
+      - name: category
+        sql: category
+        type: string
+        description: "Store business category (e.g. Electronics, Fashion, Dining, Beauty, Sports)."
+
+      - name: square_feet
+        sql: square_feet
+        type: number
+        description: "Area of the store outlet in square feet."
+
+      - name: monthly_rent
+        sql: monthly_rent
+        type: number
+        description: "Monthly lease rent paid by the store outlet."
+
+      - name: status
+        sql: status
+        type: string
+        description: "Operational status of the store (Active, Renovating, Closed)."
+
+      - name: opened_date
+        sql: opened_date
+        type: time
+        description: "Date when the store officially opened."
+
+    measures:
+      - name: count
+        type: count
+        description: "Total number of store records."
+
+      - name: total_stores
+        sql: store_id
+        type: countDistinct
+        description: "Number of distinct stores in the mall."
+
+      - name: total_square_feet
+        sql: square_feet
+        type: sum
+        description: "Total floor space occupied by stores in square feet."
+
+      - name: average_square_feet
+        sql: square_feet
+        type: avg
+        description: "Average store size in square feet."
+
+      - name: total_monthly_rent
+        sql: monthly_rent
+        type: sum
+        description: "Total monthly rental revenue generated from all stores."
+
+      - name: average_monthly_rent
+        sql: monthly_rent
+        type: avg
+        description: "Average monthly rent across stores."
+
+    pre_aggregations: []

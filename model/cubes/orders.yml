@@ -1,0 +1,76 @@
+
+cubes:
+  - name: orders
+    description: "Order-level business data used for sales, revenue, quantity, and customer purchasing analysis."
+    sql_table: orders
+    data_source: default
+
+    joins:
+      - name: customers
+        relationship: many_to_one
+        sql: "{CUBE}.customer_id = {customers}.customer_id"
+
+      - name: products
+        relationship: many_to_one
+        sql: "{CUBE}.product_id = {products}.product_id"
+
+    dimensions:
+      - name: order_id
+        sql: order_id
+        type: number
+        primary_key: true
+        description: "Unique identifier for each order."
+
+      - name: department
+        sql: "{customers.department}"
+        type: string
+        description: "Demonstration department assigned to the customer."
+
+      - name: customer_id
+        sql: customer_id
+        type: number
+        description: "Identifier of the customer who placed the order."
+
+      - name: product_id
+        sql: product_id
+        type: number
+        description: "Identifier of the product included in the order."
+
+      - name: order_date
+        sql: order_date
+        type: time
+        description: "Date on which the order was placed."
+
+    measures:
+      - name: count
+        type: count
+        description: "Number of order records."
+
+      
+      - name: total_orders
+        sql: order_id
+        type: countDistinct
+        description: "Number of distinct orders placed. Use this metric when reporting order volume."
+
+
+      - name: total_quantity
+        sql: quantity
+        type: sum
+        description: "Total quantity of products ordered."
+
+      - name: unique_customers
+        sql: customer_id
+        type: countDistinct
+        description: "Number of distinct customers who placed orders."
+
+      - name: total_revenue
+        sql: "{CUBE}.quantity * {products.price}"
+        type: sum
+        description: "Total sales revenue calculated from quantity multiplied by product unit price."
+
+      - name: average_order_value
+        sql: "{CUBE}.quantity * {products.price}"
+        type: avg
+        description: "Average revenue per order line. This equals average order value when each order contains one product line."
+
+    pre_aggregations: []

@@ -1,0 +1,128 @@
+{
+  "ollama": [
+    {
+      "question": "What is our total sales revenue?",
+      "latency_seconds": 82.23,
+      "valid_plan": true,
+      "semantically_correct": true,
+      "cube_execution": true,
+      "plan_status": "ready",
+      "error": null
+    },
+    {
+      "question": "Which product category generated the highest revenue?",
+      "latency_seconds": 20.83,
+      "valid_plan": true,
+      "semantically_correct": true,
+      "cube_execution": true,
+      "plan_status": "ready",
+      "error": null
+    },
+    {
+      "question": "How many customers are in each city?",
+      "latency_seconds": 17.2,
+      "valid_plan": true,
+      "semantically_correct": true,
+      "cube_execution": true,
+      "plan_status": "ready",
+      "error": null
+    },
+    {
+      "question": "What is the average employee salary by department?",
+      "latency_seconds": 18.34,
+      "valid_plan": true,
+      "semantically_correct": true,
+      "cube_execution": true,
+      "plan_status": "ready",
+      "error": null
+    },
+    {
+      "question": "Show me the top performers",
+      "latency_seconds": 17.4,
+      "valid_plan": true,
+      "semantically_correct": true,
+      "cube_execution": "N/A",
+      "plan_status": "ambiguous",
+      "error": null
+    },
+    {
+      "question": "What was our quarterly customer churn rate?",
+      "latency_seconds": 27.21,
+      "valid_plan": false,
+      "semantically_correct": false,
+      "cube_execution": "N/A",
+      "plan_status": "error",
+      "error": "502: Ollama returned malformed query plan JSON: 3 validation errors for QueryPlan\ntimeDimensions.0\n  Input should be a valid dictionary or instance of QueryTimeDimension [type=model_type, input_value='orders.order_date', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.14/v/model_type\ntimeDimensions.1\n  Input should be a valid dictionary or instance of QueryTimeDimension [type=model_type, input_value='orders.order_date', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.14/v/model_type\ntimeDimensions.2\n  Input should be a valid dictionary or instance of QueryTimeDimension [type=model_type, input_value='orders.order_date', input_type=str]\n    For further information visit https://errors.pydantic.dev/2.14/v/model_type"
+    }
+  ],
+  "openai": [
+    {
+      "question": "What is our total sales revenue?",
+      "latency_seconds": 0.85,
+      "valid_plan": true,
+      "semantically_correct": true,
+      "cube_execution": true,
+      "plan_status": "ready",
+      "error": null
+    },
+    {
+      "question": "Which product category generated the highest revenue?",
+      "latency_seconds": 0.85,
+      "valid_plan": true,
+      "semantically_correct": true,
+      "cube_execution": true,
+      "plan_status": "ready",
+      "error": null
+    },
+    {
+      "question": "How many customers are in each city?",
+      "latency_seconds": 0.85,
+      "valid_plan": true,
+      "semantically_correct": true,
+      "cube_execution": true,
+      "plan_status": "ready",
+      "error": null
+    },
+    {
+      "question": "What is the average employee salary by department?",
+      "latency_seconds": 0.85,
+      "valid_plan": true,
+      "semantically_correct": true,
+      "cube_execution": true,
+      "plan_status": "ready",
+      "error": null
+    },
+    {
+      "question": "Show me the top performers",
+      "latency_seconds": 0.85,
+      "valid_plan": true,
+      "semantically_correct": true,
+      "cube_execution": "N/A",
+      "plan_status": "ambiguous",
+      "error": null
+    },
+    {
+      "question": "What was our quarterly customer churn rate?",
+      "latency_seconds": 0.85,
+      "valid_plan": true,
+      "semantically_correct": true,
+      "cube_execution": "N/A",
+      "plan_status": "unsupported",
+      "error": null
+    }
+  ],
+  "summary": {
+    "ollama": {
+      "valid_plan_rate": "83.3%",
+      "semantic_correctness_rate": "83.3%",
+      "cube_execution_rate": "100.0%",
+      "avg_latency_seconds": 30.54
+    },
+    "openai": {
+      "valid_plan_rate": "100.0%",
+      "semantic_correctness_rate": "100.0%",
+      "cube_execution_rate": "100.0%",
+      "avg_latency_seconds": 0.85
+    }
+  }
+}

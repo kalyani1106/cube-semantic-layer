@@ -1,0 +1,18 @@
+﻿cubes:
+  - name: customer_department_mapping
+    sql_table: customer_department_mapping
+    data_source: default
+
+    dimensions:
+      - name: customer_id
+        sql: customer_id
+        type: number
+        primary_key: true
+
+      - name: department
+        sql: department
+        type: string
+
+    measures:
+      - name: count
+        type: count
