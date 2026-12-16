@@ -12,6 +12,11 @@ class AskRequest(BaseModel):
         default=None,
         description="Department claim for Cube row-level security (Sales, HR, Finance)",
     )
+    user_id: str | None = Field(
+        default=None,
+        max_length=128,
+        description="Optional authenticated user identifier if provided by caller",
+    )
 
 
 class QueryFilter(BaseModel):
@@ -76,3 +81,25 @@ class MetadataResponse(BaseModel):
     measure_count: int
     dimensions: list[str]
     measures: list[str]
+
+
+class AuditLogEntry(BaseModel):
+    event_id: str
+    timestamp: str
+    user_id: str | None = None
+    role: str
+    department: str | None = None
+    event_type: str
+    requested_metrics: list[str] = Field(default_factory=list)
+    requested_dimensions: list[str] = Field(default_factory=list)
+    authorization_status: str
+    execution_status: str
+    denial_reason: str | None = None
+    execution_duration: float
+    endpoint: str
+
+
+class AuditLogsResponse(BaseModel):
+    status: str = "success"
+    total_returned: int
+    logs: list[AuditLogEntry]

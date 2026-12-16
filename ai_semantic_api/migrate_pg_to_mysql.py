@@ -58,7 +58,7 @@ def migrate():
     pg_port = int(os.getenv("PG_PORT", 5432))
     pg_db = os.getenv("PG_DB", "dremio_demo")
     pg_user = os.getenv("PG_USER", "postgres")
-    pg_pass = os.getenv("PG_PASS", "")
+    pg_pass = os.getenv("PG_PASS", "Kalyani@3611")
 
     print(f"Connecting to source PostgreSQL at {pg_host}:{pg_port}/{pg_db}...")
     pg_conn = psycopg2.connect(

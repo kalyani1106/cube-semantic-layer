@@ -1,0 +1,42 @@
+
+cubes:
+  - name: orders
+    sql_table: public.orders
+    data_source: default
+
+    joins:
+      - name: customers
+        relationship: many_to_one
+        sql: "{CUBE}.customer_id = {customers}.customer_id"
+
+      - name: products
+        relationship: many_to_one
+        sql: "{CUBE}.product_id = {products}.product_id"
+
+    dimensions:
+      - name: order_id
+        sql: order_id
+        type: number
+        primary_key: true
+
+      - name: customer_id
+        sql: customer_id
+        type: number
+
+      - name: product_id
+        sql: product_id
+        type: number
+
+      - name: order_date
+        sql: order_date
+        type: time
+
+    measures:
+      - name: count
+        type: count
+
+      - name: total_quantity
+        sql: quantity
+        type: sum
+
+    pre_aggregations: []

@@ -157,6 +157,18 @@ with st.sidebar:
                 st.code(d, language="text")
 
     st.markdown("---")
+    if selected_role == "admin":
+        active_view = st.radio(
+            "Navigation",
+            options=["💬 Semantic Explorer", "🛡️ Security Audit Logs"],
+            index=0,
+            help="Admin-only Security Audit Log Viewer.",
+        )
+    else:
+        active_view = "💬 Semantic Explorer"
+        st.caption("🔒 Audit Logs: Admin role required")
+
+    st.markdown("---")
     if st.button("🗑️ Clear Chat History"):
         st.session_state.messages = []
         st.rerun()
@@ -179,39 +191,41 @@ st.markdown(
 # ---------------------------------------------------------
 # Example Prompt Helpers
 # ---------------------------------------------------------
-st.markdown("##### 💡 Try an Analytical Question")
-example_col1, example_col2, example_col3 = st.columns(3)
+def render_example_prompts() -> str | None:
+    st.markdown("##### 💡 Try an Analytical Question")
+    example_col1, example_col2, example_col3 = st.columns(3)
 
-prompt_to_submit = None
+    chosen_prompt = None
 
-with example_col1:
-    st.caption("🛍️ **Sales & Retail Stores**")
-    if st.button("💰 Highest revenue category"):
-        prompt_to_submit = "Which product category generated the highest sales revenue?"
-    if st.button("📦 Total orders count"):
-        prompt_to_submit = "How many orders were placed?"
-    if st.button("🏬 Mall stores & floor space"):
-        prompt_to_submit = "How many stores are in the mall and what is the total square feet?"
+    with example_col1:
+        st.caption("🛍️ **Sales & Retail Stores**")
+        if st.button("💰 Highest revenue category"):
+            chosen_prompt = "Which product category generated the highest sales revenue?"
+        if st.button("📦 Total orders count"):
+            chosen_prompt = "How many orders were placed?"
+        if st.button("🏬 Mall stores & floor space"):
+            chosen_prompt = "How many stores are in the mall and what is the total square feet?"
 
-with example_col2:
-    st.caption("👥 **HR & Customer Sentiment**")
-    if st.button("💼 IT department salary"):
-        prompt_to_submit = "What is the total salary paid to employees in the IT department?"
-    if st.button("🏙️ Customers by city"):
-        prompt_to_submit = "How many customers do we have in each city?"
-    if st.button("⭐ Product review ratings"):
-        prompt_to_submit = "What is the average customer rating for each product?"
+    with example_col2:
+        st.caption("👥 **HR & Customer Sentiment**")
+        if st.button("💼 IT department salary"):
+            chosen_prompt = "What is the total salary paid to employees in the IT department?"
+        if st.button("🏙️ Customers by city"):
+            chosen_prompt = "How many customers do we have in each city?"
+        if st.button("⭐ Product review ratings"):
+            chosen_prompt = "What is the average customer rating for each product?"
 
-with example_col3:
-    st.caption("🎫 **Inventory & Operations**")
-    if st.button("📊 Store inventory stock"):
-        prompt_to_submit = "What is the total stock quantity for each product?"
-    if st.button("🎫 Tickets by channel & satisfaction"):
-        prompt_to_submit = "What is the count of support tickets and average satisfaction by channel?"
-    if st.button("📱 Tickets by device (JSON telemetry)"):
-        prompt_to_submit = "How many support tickets came from each device category?"
+    with example_col3:
+        st.caption("🎫 **Inventory & Operations**")
+        if st.button("📊 Store inventory stock"):
+            chosen_prompt = "What is the total stock quantity for each product?"
+        if st.button("🎫 Tickets by channel & satisfaction"):
+            chosen_prompt = "What is the count of support tickets and average satisfaction by channel?"
+        if st.button("📱 Tickets by device (JSON telemetry)"):
+            chosen_prompt = "How many support tickets came from each device category?"
 
-st.markdown("---")
+    st.markdown("---")
+    return chosen_prompt
 
 # ---------------------------------------------------------
 # Chat Rendering Functions
@@ -320,74 +334,174 @@ def suggest_followups(cube_query: dict[str, Any], catalog: dict[str, Any]) -> li
 
     return suggestions[:3]
 
-# ---------------------------------------------------------
-# Render Existing Conversation History
-# ---------------------------------------------------------
-for msg in st.session_state.messages:
-    with st.chat_message("user"):
-        st.write(msg["question"])
 
-    with st.chat_message("assistant"):
-        status = msg.get("status")
+def render_audit_viewer(api_base_url: str, selected_role: str, timeout: int = 30) -> None:
+    """Admin-only Security Audit Log Viewer panel."""
+    st.subheader("🛡️ Security & Query Audit Logs")
+    if selected_role != "admin":
+        st.error("Access Denied: Administrator privileges are required to view audit records.")
+        return
 
-        if status == "success":
-            st.markdown(
-                f'<span class="metric-badge badge-success">Success</span> '
-                f'<span class="metric-badge badge-unsupported">{msg.get("row_count", 0)} Rows</span>',
-                unsafe_allow_html=True,
-            )
-            if msg.get("explanation"):
-                st.info(msg["explanation"])
+    st.caption("Centralized persistent audit trail of analytical queries, RBAC/RLS decisions, metadata access, and failures.")
 
-            # Data Table
-            results = msg.get("results", [])
-            if results:
-                df = pd.DataFrame(results)
-                st.dataframe(df, width="stretch")
-                render_visualization(msg.get("generated_cube_query", {}), results)
+    f_col1, f_col2, f_col3, f_col4 = st.columns(4)
+    with f_col1:
+        f_role = st.selectbox("Filter Role", ["All", "admin", "analyst", "viewer", "manager", "none"], key="audit_role")
+    with f_col2:
+        f_dept = st.selectbox("Filter Department", ["All", "Sales", "HR", "Finance"], key="audit_dept")
+    with f_col3:
+        f_type = st.selectbox(
+            "Event Type",
+            ["All", "query_execution", "authorization", "metadata_access", "metadata_refresh", "audit_access"],
+            key="audit_type",
+        )
+    with f_col4:
+        f_auth = st.selectbox("Authorization", ["All", "allowed", "denied"], key="audit_auth")
+
+    d_col1, d_col2, d_col3, d_col4 = st.columns(4)
+    with d_col1:
+        start_date_val = st.date_input("Start Date", value=None, key="audit_start")
+    with d_col2:
+        end_date_val = st.date_input("End Date", value=None, key="audit_end")
+    with d_col3:
+        only_issues = st.checkbox("Only Denied / Failed", value=False, key="audit_issues")
+    with d_col4:
+        max_rows = st.number_input("Max Rows", min_value=10, max_value=500, value=100, step=10, key="audit_limit")
+
+    query_params: dict[str, Any] = {"role": selected_role, "limit": int(max_rows)}
+    if f_role != "All":
+        query_params["filter_role"] = f_role
+    if f_dept != "All":
+        query_params["filter_department"] = f_dept
+    if f_type != "All":
+        query_params["event_type"] = f_type
+    if f_auth != "All":
+        query_params["authorization_status"] = f_auth
+    if start_date_val is not None:
+        query_params["start_date"] = start_date_val.isoformat()
+    if end_date_val is not None:
+        query_params["end_date"] = end_date_val.isoformat()
+    if only_issues:
+        query_params["only_denied_or_failed"] = "true"
+
+    if st.button("🔄 Load Audit Logs", key="load_audit_btn"):
+        pass
+
+    try:
+        with httpx.Client(base_url=api_base_url, timeout=timeout) as client:
+            res = client.get("/audit/logs", params=query_params, headers={"X-User-Role": selected_role})
+        if res.status_code == 200:
+            payload = res.json()
+            logs = payload.get("logs", [])
+            m1, m2, m3 = st.columns(3)
+            denied_cnt = sum(1 for row in logs if row.get("authorization_status") == "denied")
+            failed_cnt = sum(1 for row in logs if row.get("execution_status") == "failure")
+            m1.metric("Events Shown", len(logs))
+            m2.metric("Denied Requests", denied_cnt)
+            m3.metric("Failed Executions", failed_cnt)
+
+            if logs:
+                audit_df = pd.DataFrame(logs)
+                preferred_cols = [
+                    "timestamp",
+                    "event_type",
+                    "role",
+                    "department",
+                    "authorization_status",
+                    "execution_status",
+                    "requested_metrics",
+                    "requested_dimensions",
+                    "denial_reason",
+                    "execution_duration",
+                    "endpoint",
+                    "user_id",
+                    "event_id",
+                ]
+                ordered_cols = [c for c in preferred_cols if c in audit_df.columns]
+                st.dataframe(audit_df[ordered_cols], width="stretch")
             else:
-                st.warning("Query executed successfully, but no matching records were found in the database.")
-
-            # Expandable Technical Query Details
-            with st.expander("🔍 Technical Query Details (Cube JSON)"):
-                st.json(msg.get("generated_cube_query", {}))
-
-            # Follow-ups
-            followups = msg.get("followups", [])
-            if followups:
-                st.markdown("**Suggested Follow-ups:**")
-                f_cols = st.columns(len(followups))
-                for idx, fu in enumerate(followups):
-                    with f_cols[idx]:
-                        st.caption(f"💡 {fu}")
-
-        elif status == "ambiguous":
-            st.markdown(
-                '<span class="metric-badge badge-ambiguous">Ambiguous Question</span>',
-                unsafe_allow_html=True,
-            )
-            st.warning(f"**Clarification Required:** {msg.get('detail')}")
-
-        elif status == "unsupported":
-            st.markdown(
-                '<span class="metric-badge badge-unsupported">Unsupported Metric</span>',
-                unsafe_allow_html=True,
-            )
-            st.info(f"**Semantic Model Limitation:** {msg.get('detail')}")
-
+                st.info("No audit records match the selected filters.")
+        elif res.status_code == 403:
+            st.error("Access Denied: Administrator privileges are required to view audit logs.")
         else:
-            st.markdown(
-                '<span class="metric-badge badge-error">Error</span>',
-                unsafe_allow_html=True,
-            )
-            st.error(f"**Request Failed:** {msg.get('detail')}")
+            st.error(f"Failed to fetch audit logs (HTTP {res.status_code}): {res.text}")
+    except httpx.ConnectError:
+        st.error(f"Could not connect to FastAPI server at `{api_base_url}`.")
+    except Exception as exc:
+        st.error(f"Error loading audit logs: {exc}")
 
-# ---------------------------------------------------------
-# Chat Input & Query Execution
-# ---------------------------------------------------------
-user_query = st.chat_input("Ask a question about revenue, customers, products, employees, or business metrics...")
-if prompt_to_submit:
-    user_query = prompt_to_submit
+
+def render_chat_history() -> None:
+    for msg in st.session_state.messages:
+        with st.chat_message("user"):
+            st.write(msg["question"])
+
+        with st.chat_message("assistant"):
+            status = msg.get("status")
+
+            if status == "success":
+                st.markdown(
+                    f'<span class="metric-badge badge-success">Success</span> '
+                    f'<span class="metric-badge badge-unsupported">{msg.get("row_count", 0)} Rows</span>',
+                    unsafe_allow_html=True,
+                )
+                if msg.get("explanation"):
+                    st.info(msg["explanation"])
+
+                # Data Table
+                results = msg.get("results", [])
+                if results:
+                    df = pd.DataFrame(results)
+                    st.dataframe(df, width="stretch")
+                    render_visualization(msg.get("generated_cube_query", {}), results)
+                else:
+                    st.warning("Query executed successfully, but no matching records were found in the database.")
+
+                # Expandable Technical Query Details
+                with st.expander("🔍 Technical Query Details (Cube JSON)"):
+                    st.json(msg.get("generated_cube_query", {}))
+
+                # Follow-ups
+                followups = msg.get("followups", [])
+                if followups:
+                    st.markdown("**Suggested Follow-ups:**")
+                    f_cols = st.columns(len(followups))
+                    for idx, fu in enumerate(followups):
+                        with f_cols[idx]:
+                            st.caption(f"💡 {fu}")
+
+            elif status == "ambiguous":
+                st.markdown(
+                    '<span class="metric-badge badge-ambiguous">Ambiguous Question</span>',
+                    unsafe_allow_html=True,
+                )
+                st.warning(f"**Clarification Required:** {msg.get('detail')}")
+
+            elif status == "unsupported":
+                st.markdown(
+                    '<span class="metric-badge badge-unsupported">Unsupported Metric</span>',
+                    unsafe_allow_html=True,
+                )
+                st.info(f"**Semantic Model Limitation:** {msg.get('detail')}")
+
+            else:
+                st.markdown(
+                    '<span class="metric-badge badge-error">Error</span>',
+                    unsafe_allow_html=True,
+                )
+                st.error(f"**Request Failed:** {msg.get('detail')}")
+
+
+prompt_to_submit: str | None = None
+user_query: str | None = None
+if active_view == "🛡️ Security Audit Logs":
+    render_audit_viewer(api_base_url=api_base_url, selected_role=selected_role, timeout=request_timeout)
+else:
+    prompt_to_submit = render_example_prompts()
+    render_chat_history()
+    user_query = st.chat_input("Ask a question about revenue, customers, products, employees, or business metrics...")
+    if prompt_to_submit:
+        user_query = prompt_to_submit
 
 if user_query:
     # Display user message immediately

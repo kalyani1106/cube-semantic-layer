@@ -1,13 +1,15 @@
 import logging
 import os
+import time
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 
+from audit_logger import ALLOWED_DEPARTMENTS, ALLOWED_ROLES, AuditEvent, AuditLogger
 from cube_client import CubeClient
 from metadata import MetadataCatalog
-from models import AskRequest, AskResponse, MetadataResponse
+from models import AskRequest, AskResponse, AuditLogsResponse, MetadataResponse
 from planner import LLMQueryPlanner
 from providers import get_ai_provider
 from schema_generator import (
@@ -101,6 +103,13 @@ metadata_catalog = MetadataCatalog(
     ),
 )
 query_validator = QueryValidator(metadata_catalog=metadata_catalog)
+audit_logger = AuditLogger(
+    host=DB_HOST,
+    port=DB_PORT,
+    dbname=DB_NAME,
+    user=DB_USER,
+    password=DB_PASS,
+)
 
 # Initialize Selected AI Provider
 ai_provider = get_ai_provider(
@@ -156,57 +165,332 @@ def provider_endpoint() -> dict[str, str]:
     }
 
 
+def _normalize_role_and_department(
+    role: str | None,
+    department: str | None,
+) -> tuple[str, str | None]:
+    """Normalize role and department inputs cleanly."""
+    clean_role = (role or "").strip()
+    if not clean_role or clean_role.lower() in ("none", "guest", "anonymous"):
+        norm_role = "none"
+    else:
+        norm_role = clean_role
+
+    norm_dept: str | None = None
+    if department and department.strip() and department.strip().lower() not in ("none", "all"):
+        norm_dept = department.strip()
+    return norm_role, norm_dept
+
+
+def _validate_role_and_department(
+    role: str | None,
+    department: str | None,
+    endpoint: str,
+    user_id: str | None = None,
+) -> tuple[str, str | None]:
+    """Enforce valid roles and departments and record denied authorization attempts."""
+    norm_role, norm_dept = _normalize_role_and_department(role, department)
+
+    if norm_role not in ALLOWED_ROLES:
+        reason = f"Invalid role '{norm_role}'. Allowed roles: {sorted(ALLOWED_ROLES)}."
+        audit_logger.log_event(
+            AuditEvent(
+                user_id=user_id,
+                role=norm_role,
+                department=norm_dept,
+                event_type="authorization",
+                authorization_status="denied",
+                execution_status="failure",
+                denial_reason=reason,
+                execution_duration=0.0,
+                endpoint=endpoint,
+            )
+        )
+        raise HTTPException(status_code=403, detail=reason)
+
+    if norm_dept is not None and norm_dept not in ALLOWED_DEPARTMENTS:
+        reason = f"Invalid department '{norm_dept}'. Allowed departments: {sorted(ALLOWED_DEPARTMENTS)}."
+        audit_logger.log_event(
+            AuditEvent(
+                user_id=user_id,
+                role=norm_role,
+                department=norm_dept,
+                event_type="authorization",
+                authorization_status="denied",
+                execution_status="failure",
+                denial_reason=reason,
+                execution_duration=0.0,
+                endpoint=endpoint,
+            )
+        )
+        raise HTTPException(status_code=403, detail=reason)
+
+    return norm_role, norm_dept
+
+
+def _is_rbac_hidden_denial(
+    norm_role: str,
+    plan: Any,
+    error_detail: str,
+    security_context: dict[str, Any],
+) -> bool:
+    """Detect when a 422 validation failure is caused by role-hidden semantic members."""
+    if norm_role == "admin":
+        return False
+    try:
+        role_raw = metadata_catalog.get_metadata(security_context=security_context)
+        admin_raw = metadata_catalog.get_metadata(security_context={"groups": ["admin"]})
+        role_members = {
+            m.get("name")
+            for c in role_raw.get("cubes", [])
+            for m in c.get("measures", []) + c.get("dimensions", [])
+        }
+        admin_members = {
+            m.get("name")
+            for c in admin_raw.get("cubes", [])
+            for m in c.get("measures", []) + c.get("dimensions", [])
+        }
+        hidden_members = {m for m in (admin_members - role_members) if m}
+        if not hidden_members:
+            return False
+
+        requested = set(plan.measures or []) | set(plan.dimensions or [])
+        if requested & hidden_members:
+            return True
+
+        if plan.status == "unsupported":
+            plan_text = f"{plan.intent} {plan.explanation} {error_detail}".lower()
+            for member in hidden_members:
+                short_name = member.split(".")[-1]
+                tokens = [tok for tok in short_name.split("_") if len(tok) >= 4]
+                if any(tok in plan_text for tok in tokens):
+                    return True
+    except Exception:
+        pass
+    return False
+
+
 @app.get("/metadata", response_model=MetadataResponse)
-def get_metadata_endpoint(role: str | None = "admin", department: str | None = None) -> dict[str, Any]:
+def get_metadata_endpoint(
+    role: str | None = "admin",
+    department: str | None = None,
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+) -> dict[str, Any]:
     """Return available cubes, dimensions, and measures discovered from Cube Core for the requested role."""
-    security_context = build_security_context(role=role, department=department)
-    return metadata_catalog.metadata_summary(security_context=security_context)
+    start = time.perf_counter()
+    norm_role, norm_dept = _validate_role_and_department(role, department, "GET /metadata", user_id=x_user_id)
+    security_context = build_security_context(role=norm_role, department=norm_dept)
+    try:
+        summary = metadata_catalog.metadata_summary(security_context=security_context)
+        audit_logger.log_event(
+            AuditEvent(
+                user_id=x_user_id,
+                role=norm_role,
+                department=norm_dept,
+                event_type="metadata_access",
+                authorization_status="allowed",
+                execution_status="success",
+                execution_duration=time.perf_counter() - start,
+                endpoint="GET /metadata",
+            )
+        )
+        return summary
+    except HTTPException as exc:
+        audit_logger.log_event(
+            AuditEvent(
+                user_id=x_user_id,
+                role=norm_role,
+                department=norm_dept,
+                event_type="metadata_access",
+                authorization_status="allowed",
+                execution_status="failure",
+                denial_reason=str(exc.detail),
+                execution_duration=time.perf_counter() - start,
+                endpoint="GET /metadata",
+            )
+        )
+        raise
 
 
 @app.post("/metadata/refresh", response_model=MetadataResponse)
-def refresh_metadata_endpoint(role: str | None = "admin", department: str | None = None) -> dict[str, Any]:
+def refresh_metadata_endpoint(
+    role: str | None = "admin",
+    department: str | None = None,
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+) -> dict[str, Any]:
     """Invalidate cache and reload data model metadata from Cube Core for the requested role."""
-    security_context = build_security_context(role=role, department=department)
-    metadata_catalog.refresh(security_context=security_context)
-    return metadata_catalog.metadata_summary(security_context=security_context)
+    start = time.perf_counter()
+    norm_role, norm_dept = _validate_role_and_department(role, department, "POST /metadata/refresh", user_id=x_user_id)
+    security_context = build_security_context(role=norm_role, department=norm_dept)
+    try:
+        metadata_catalog.refresh(security_context=security_context)
+        summary = metadata_catalog.metadata_summary(security_context=security_context)
+        audit_logger.log_event(
+            AuditEvent(
+                user_id=x_user_id,
+                role=norm_role,
+                department=norm_dept,
+                event_type="metadata_refresh",
+                authorization_status="allowed",
+                execution_status="success",
+                execution_duration=time.perf_counter() - start,
+                endpoint="POST /metadata/refresh",
+            )
+        )
+        return summary
+    except HTTPException as exc:
+        audit_logger.log_event(
+            AuditEvent(
+                user_id=x_user_id,
+                role=norm_role,
+                department=norm_dept,
+                event_type="metadata_refresh",
+                authorization_status="allowed",
+                execution_status="failure",
+                denial_reason=str(exc.detail),
+                execution_duration=time.perf_counter() - start,
+                endpoint="POST /metadata/refresh",
+            )
+        )
+        raise
 
 
 @app.post("/ask", response_model=AskResponse)
-def ask(request: AskRequest) -> dict[str, Any]:
+def ask(
+    request: AskRequest,
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+) -> dict[str, Any]:
     """Translate natural-language analytical question into Cube query and execute it.
     
     Architecture:
     User Question -> Intent Interpretation (Selected AI Provider) -> Metadata Retrieval 
     -> Dynamic Query Planning -> Common Validator -> Cube Execution -> Result Formatting -> Response
     """
-    security_context = build_security_context(role=request.role, department=request.department)
+    start = time.perf_counter()
+    effective_user_id = request.user_id if request.user_id is not None else x_user_id
+    norm_role, norm_dept = _validate_role_and_department(
+        request.role, request.department, "POST /ask", user_id=effective_user_id
+    )
+    security_context = build_security_context(role=norm_role, department=norm_dept)
     logger.info(
-        "Received analytical question: %s (Provider: %s, Context: %s)",
-        request.question,
+        "Received analytical question (Provider: %s, Context: %s)",
         query_planner.provider_name,
         security_context,
     )
 
     # 1. Dynamic query planning via configured AI Provider using role-scoped Cube metadata catalog
-    plan = query_planner.plan_query(request.question, security_context=security_context)
+    try:
+        plan = query_planner.plan_query(request.question, security_context=security_context)
+    except HTTPException as exc:
+        audit_logger.log_event(
+            AuditEvent(
+                user_id=effective_user_id,
+                role=norm_role,
+                department=norm_dept,
+                event_type="query_execution",
+                authorization_status="allowed",
+                execution_status="failure",
+                denial_reason=str(exc.detail),
+                execution_duration=time.perf_counter() - start,
+                endpoint="POST /ask",
+            )
+        )
+        raise
+
     logger.info("AI generated plan: status=%s, intent=%s", plan.status, plan.intent)
+    planned_metrics = list(plan.measures or [])
+    planned_dims = list(plan.dimensions or []) + [
+        td.dimension for td in (plan.timeDimensions or []) if getattr(td, "dimension", None)
+    ]
 
     # 2. Schema and metadata validation + security sanitization
-    cube_query = query_validator.validate_plan(plan, security_context=security_context)
+    try:
+        cube_query = query_validator.validate_plan(plan, security_context=security_context)
+    except HTTPException as exc:
+        is_rbac_denial = _is_rbac_hidden_denial(norm_role, plan, str(exc.detail), security_context)
+        audit_logger.log_event(
+            AuditEvent(
+                user_id=effective_user_id,
+                role=norm_role,
+                department=norm_dept,
+                event_type="authorization" if is_rbac_denial else "query_execution",
+                requested_metrics=planned_metrics,
+                requested_dimensions=planned_dims,
+                authorization_status="denied" if is_rbac_denial else "allowed",
+                execution_status="failure",
+                denial_reason=str(exc.detail),
+                execution_duration=time.perf_counter() - start,
+                endpoint="POST /ask",
+            )
+        )
+        raise
+
     logger.info("Validated Cube query: %s", cube_query)
+    req_metrics = list(cube_query.get("measures", []))
+    req_dims = list(cube_query.get("dimensions", [])) + [
+        td.get("dimension") for td in cube_query.get("timeDimensions", []) if td.get("dimension")
+    ]
 
     # 3. Secure execution via Cube Core REST API with securityContext JWT
     try:
         cube_response = cube_client.load_query(cube_query, security_context=security_context)
-    except HTTPException:
+    except HTTPException as exc:
+        detail_str = str(exc.detail)
+        is_access_denied = "access denied" in detail_str.lower() or exc.status_code == 403
+        audit_logger.log_event(
+            AuditEvent(
+                user_id=effective_user_id,
+                role=norm_role,
+                department=norm_dept,
+                event_type="authorization" if is_access_denied else "query_execution",
+                requested_metrics=req_metrics,
+                requested_dimensions=req_dims,
+                authorization_status="denied" if is_access_denied else "allowed",
+                execution_status="failure",
+                denial_reason=detail_str,
+                execution_duration=time.perf_counter() - start,
+                endpoint="POST /ask",
+            )
+        )
         raise
     except Exception as exc:
         logger.error("Unexpected Cube execution failure: %s", exc)
+        audit_logger.log_event(
+            AuditEvent(
+                user_id=effective_user_id,
+                role=norm_role,
+                department=norm_dept,
+                event_type="query_execution",
+                requested_metrics=req_metrics,
+                requested_dimensions=req_dims,
+                authorization_status="allowed",
+                execution_status="failure",
+                denial_reason=f"Cube execution request failed: {exc}",
+                execution_duration=time.perf_counter() - start,
+                endpoint="POST /ask",
+            )
+        )
         raise HTTPException(
             status_code=502,
             detail=f"Cube execution request failed: {exc}",
         ) from exc
+
     rows = cube_response.get("data", [])
+    audit_logger.log_event(
+        AuditEvent(
+            user_id=effective_user_id,
+            role=norm_role,
+            department=norm_dept,
+            event_type="query_execution",
+            requested_metrics=req_metrics,
+            requested_dimensions=req_dims,
+            authorization_status="allowed",
+            execution_status="success",
+            denial_reason=None,
+            execution_duration=time.perf_counter() - start,
+            endpoint="POST /ask",
+        )
+    )
 
     return {
         "question": request.question,
@@ -216,6 +500,82 @@ def ask(request: AskRequest) -> dict[str, Any]:
         "generated_cube_query": cube_query,
         "results": rows,
         "row_count": len(rows),
+    }
+
+
+@app.get("/audit/logs", response_model=AuditLogsResponse)
+def get_audit_logs_endpoint(
+    role: str | None = None,
+    department: str | None = None,
+    filter_role: str | None = None,
+    filter_department: str | None = None,
+    event_type: str | None = None,
+    authorization_status: str | None = None,
+    execution_status: str | None = None,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    only_denied_or_failed: bool = False,
+    limit: int = 100,
+    x_user_role: str | None = Header(default=None, alias="X-User-Role"),
+    x_user_id: str | None = Header(default=None, alias="X-User-Id"),
+) -> dict[str, Any]:
+    """Return security audit logs strictly for administrator inspection."""
+    start = time.perf_counter()
+    effective_role = (x_user_role if x_user_role is not None else role) or "none"
+    norm_role, norm_dept = _normalize_role_and_department(effective_role, department)
+
+    if norm_role != "admin" or (x_user_role is not None and role is not None and x_user_role.strip() != role.strip()):
+        reason = "Access denied: Administrator privileges required to access audit logs."
+        audit_logger.log_event(
+            AuditEvent(
+                user_id=x_user_id,
+                role=norm_role,
+                department=norm_dept,
+                event_type="audit_access",
+                authorization_status="denied",
+                execution_status="failure",
+                denial_reason=reason,
+                execution_duration=time.perf_counter() - start,
+                endpoint="GET /audit/logs",
+            )
+        )
+        raise HTTPException(status_code=403, detail=reason)
+
+    try:
+        logs = audit_logger.query_logs(
+            filter_role=filter_role,
+            filter_department=filter_department,
+            event_type=event_type,
+            authorization_status=authorization_status,
+            execution_status=execution_status,
+            start_date=start_date,
+            end_date=end_date,
+            only_denied_or_failed=only_denied_or_failed,
+            limit=limit,
+        )
+    except Exception as exc:
+        logger.warning("Audit log query failed (%s).", type(exc).__name__)
+        raise HTTPException(
+            status_code=503,
+            detail="Audit log storage is currently unavailable.",
+        ) from exc
+
+    audit_logger.log_event(
+        AuditEvent(
+            user_id=x_user_id,
+            role=norm_role,
+            department=norm_dept,
+            event_type="audit_access",
+            authorization_status="allowed",
+            execution_status="success",
+            execution_duration=time.perf_counter() - start,
+            endpoint="GET /audit/logs",
+        )
+    )
+    return {
+        "status": "success",
+        "total_returned": len(logs),
+        "logs": logs,
     }
 
 

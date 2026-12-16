@@ -3,7 +3,7 @@ import pytest
 import pandas as pd
 from unittest.mock import MagicMock, patch
 
-from frontend.app import render_visualization, suggest_followups
+from frontend.app import render_audit_viewer, render_visualization, suggest_followups
 
 
 def test_suggest_followups_for_revenue():
@@ -93,4 +93,11 @@ def test_chart_selection_numeric_id_dimension():
         assert mock_bar.called
         chart_df = mock_bar.call_args[0][0]
         assert list(chart_df.columns) == ["store_inventory.total_stock"]
+
+
+def test_audit_viewer_blocks_non_admin():
+    with patch("streamlit.subheader"), patch("streamlit.error") as mock_err:
+        render_audit_viewer("http://127.0.0.1:8000", selected_role="viewer")
+        assert mock_err.called
+        assert "administrator" in mock_err.call_args[0][0].lower()
 

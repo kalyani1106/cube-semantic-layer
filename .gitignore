@@ -15,10 +15,3 @@ node_modules/
 *.log
 
 cube.js.*
-*.bak
-*.backup
-*.before-*
-*.rls-backup
-*.acl-backup
-*.step1-backup
-*_backup_*

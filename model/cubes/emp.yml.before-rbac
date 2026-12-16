@@ -1,0 +1,58 @@
+
+cubes:
+  - name: emp
+    description: "Employee data for workforce and salary analysis."
+    sql_table: emp
+    data_source: default
+
+    dimensions:
+      - name: employee_id
+        sql: employee_id
+        type: number
+        primary_key: true
+        description: "Unique identifier for each employee."
+
+      - name: employee_name
+        sql: employee_name
+        type: string
+        description: "Full name of the employee."
+
+      - name: department
+        sql: department
+        type: string
+        description: "Department in which the employee works."
+
+      - name: salary
+        sql: salary
+        type: number
+        description: "Employee salary amount."
+
+    measures:
+      - name: count
+        type: count
+        description: "Number of employee records."
+
+      - name: total_salary
+        sql: salary
+        type: sum
+        description: "Combined salary amount across employee records."
+
+      - name: average_salary
+        sql: salary
+        type: avg
+        description: "Average salary across employee records."
+
+    access_policy:
+      - group: admin
+        member_level:
+          includes: "*"
+
+      - group: analyst
+        member_level:
+          includes:
+            - employee_id
+            - employee_name
+            - department
+            - count
+
+    pre_aggregations: []

@@ -1,0 +1,24 @@
+cubes:
+  - name: regions
+    sql_table: public.regions
+    data_source: default
+
+    dimensions:
+      - name: region_id
+        sql: region_id
+        type: number
+        primary_key: true
+
+      - name: region_name
+        sql: region_name
+        type: string
+
+      - name: manager_name
+        sql: manager_name
+        type: string
+
+    measures:
+      - name: count
+        type: count
+
+    pre_aggregations: []

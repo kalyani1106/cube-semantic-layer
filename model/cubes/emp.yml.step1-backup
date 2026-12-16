@@ -1,0 +1,36 @@
+cubes:
+  - name: emp
+    sql_table: public.emp
+    data_source: default
+
+    dimensions:
+      - name: employee_id
+        sql: employee_id
+        type: number
+        primary_key: true
+
+      - name: employee_name
+        sql: employee_name
+        type: string
+
+      - name: department
+        sql: department
+        type: string
+
+      - name: salary
+        sql: salary
+        type: number
+
+    measures:
+      - name: count
+        type: count
+
+      - name: total_salary
+        sql: salary
+        type: sum
+
+      - name: average_salary
+        sql: salary
+        type: avg
+
+    pre_aggregations: []

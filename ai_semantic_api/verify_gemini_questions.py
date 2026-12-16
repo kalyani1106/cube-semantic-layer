@@ -3,7 +3,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.append(str(ROOT / "ai_semantic_api"))
 
-import os
 import json
 from metadata import MetadataCatalog
 from cube_client import CubeClient
@@ -12,12 +11,12 @@ from models import QueryPlan
 from google import genai
 from google.genai import types
 
-key = os.getenv("GEMINI_API_KEY")
-if not key:
-    raise RuntimeError("Set GEMINI_API_KEY in environment before running this script.")
-client = genai.Client(api_key=key)
+import os
 
-cube_cl = CubeClient("http://localhost:4000", os.getenv("CUBEJS_API_SECRET", ""))
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+client = genai.Client(api_key=GEMINI_API_KEY)
+
+cube_cl = CubeClient("http://localhost:4000", "local-development-secret-change-me")
 catalog = MetadataCatalog(cube_cl)
 validator = QueryValidator(catalog)
 

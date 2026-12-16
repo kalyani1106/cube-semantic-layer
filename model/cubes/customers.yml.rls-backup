@@ -1,0 +1,37 @@
+
+cubes:
+  - name: customers
+    description: "Customer master data used for customer segmentation and sales analysis."
+    sql_table: customers
+    data_source: default
+
+    joins: []
+
+    dimensions:
+      - name: customer_id
+        sql: customer_id
+        type: number
+        primary_key: true
+        description: "Unique identifier for each customer."
+
+      - name: customer_name
+        sql: customer_name
+        type: string
+        description: "Customer's name."
+
+      - name: city
+        sql: city
+        type: string
+        description: "City associated with the customer."
+
+      - name: age
+        sql: age
+        type: number
+        description: "Age of the customer."
+
+    measures:
+      - name: count
+        type: count
+        description: "Number of customer records."
+
+    pre_aggregations: []

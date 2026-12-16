@@ -1,12 +1,11 @@
-import os
 from pathlib import Path
 from google import genai
 from google.genai import types
 
-key = os.getenv("GEMINI_API_KEY")
-if not key:
-    raise RuntimeError("Set GEMINI_API_KEY in environment before running this script.")
-client = genai.Client(api_key=key)
+import os
+
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+client = genai.Client(api_key=GEMINI_API_KEY)
 
 candidates = ["gemini-flash-latest", "gemini-3.8-flash", "gemini-3.5-flash-lite"]
 
