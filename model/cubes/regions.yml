@@ -27,4 +27,24 @@ cubes:
         type: count
         description: "Number of regional records."
 
+    access_policy:
+      - group: admin
+        member_level:
+          includes: "*"
+
+      - group: analyst
+        member_level:
+          includes: "*"
+
+      - group: manager
+        member_level:
+          includes: "*"
+
+      - group: viewer
+        member_level:
+          includes:
+            - region_id
+            - region_name
+            - count
+
     pre_aggregations: []

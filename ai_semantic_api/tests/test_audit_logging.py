@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 import main
 from audit_logger import AuditEvent, AuditLogger, sanitize_audit_text
+from auth import create_access_token
 from models import QueryPlan
 
 
@@ -178,13 +179,14 @@ def test_unauthorized_viewer_query_logging_hidden_metric(client, captured_audit_
             json={"question": "What is the total salary?", "role": "viewer", "department": "Sales"},
         )
 
-    assert resp.status_code == 422
+    assert resp.status_code == 403
     assert len(captured_audit_events) == 1
     ev = captured_audit_events[0]
     assert ev.role == "viewer"
     assert ev.department == "Sales"
     assert ev.event_type == "authorization"
     assert ev.requested_metrics == ["emp.total_salary"]
+    assert ev.denied_columns == ["emp.total_salary"]
     assert ev.authorization_status == "denied"
     assert ev.execution_status == "failure"
     assert ev.denial_reason is not None
@@ -205,12 +207,13 @@ def test_unauthorized_viewer_query_logging_unsupported_hidden_concept(client, ca
             json={"question": "What is the total salary in IT?", "role": "viewer", "department": "Sales"},
         )
 
-    assert resp.status_code == 422
+    assert resp.status_code == 403
     assert len(captured_audit_events) == 1
     ev = captured_audit_events[0]
     assert ev.event_type == "authorization"
     assert ev.authorization_status == "denied"
     assert ev.execution_status == "failure"
+    assert "emp.total_salary" in ev.denied_columns
 
 
 # ---------------------------------------------------------------------------
@@ -218,24 +221,9 @@ def test_unauthorized_viewer_query_logging_unsupported_hidden_concept(client, ca
 # ---------------------------------------------------------------------------
 def test_missing_department_rejection_logging(client, captured_audit_events, monkeypatch):
     monkeypatch.setattr(main.metadata_catalog, "get_metadata", _mock_get_metadata)
-    with patch(
-        "main.query_planner.plan_query",
-        return_value=QueryPlan(
-            status="ready",
-            intent="Order count",
-            measures=["orders.total_orders"],
-            dimensions=[],
-        ),
-    ), patch(
-        "main.cube_client.load_query",
-        side_effect=HTTPException(
-            status_code=502,
-            detail='Cube execution failed (HTTP 500): {"error":"Error: Access denied: valid department required"}',
-        ),
-    ):
-        resp = client.post("/ask", json={"question": "How many orders?", "role": "viewer"})
+    resp = client.post("/ask", json={"question": "How many orders?", "role": "viewer"})
 
-    assert resp.status_code == 502
+    assert resp.status_code == 403
     assert len(captured_audit_events) == 1
     ev = captured_audit_events[0]
     assert ev.role == "viewer"
@@ -243,7 +231,7 @@ def test_missing_department_rejection_logging(client, captured_audit_events, mon
     assert ev.event_type == "authorization"
     assert ev.authorization_status == "denied"
     assert ev.execution_status == "failure"
-    assert "Access denied" in (ev.denial_reason or "")
+    assert "valid department required" in (ev.denial_reason or "").lower()
 
 
 def test_invalid_role_and_invalid_department_logging(client, captured_audit_events):
@@ -346,39 +334,53 @@ def test_audit_storage_failure_does_not_break_ask_or_leak_secrets(client, monkey
         assert resp.status_code == 200
         assert resp.json()["results"][0]["orders.total_orders"] == "5"
 
-    # Admin GET /audit/logs returns sanitized 503 when audit DB is down
-    audit_resp = client.get("/audit/logs", params={"role": "admin"})
+    # Admin GET /audit/logs with valid signed JWT returns sanitized 503 when audit DB is down
+    admin_jwt = create_access_token(role="admin", user_id="admin_tester")
+    audit_resp = client.get("/audit/logs", headers={"Authorization": f"Bearer {admin_jwt}"})
     assert audit_resp.status_code == 503
     assert "SuperSecretPassword" not in audit_resp.text
     assert "Kalyani" not in audit_resp.text
 
 
 # ---------------------------------------------------------------------------
-# 8. Audit record access restrictions (admin-only & append-only)
+# 8. Audit record access restrictions (JWT-authenticated admin-only & append-only)
 # ---------------------------------------------------------------------------
 def test_audit_log_access_restrictions(client, captured_audit_events):
-    # Unauthenticated (missing role) -> 403
-    r_no_role = client.get("/audit/logs")
-    assert r_no_role.status_code == 403
+    # Unauthenticated (missing JWT, even with ?role=admin query/header spoofing) -> 401
+    r_no_jwt = client.get("/audit/logs")
+    assert r_no_jwt.status_code == 401
 
-    # Non-admin roles -> 403
-    for non_admin in ("viewer", "analyst", "manager", "none"):
-        r_denied = client.get("/audit/logs", params={"role": non_admin, "department": "Sales"})
+    r_param_spoof = client.get("/audit/logs", params={"role": "admin"}, headers={"X-User-Role": "admin"})
+    assert r_param_spoof.status_code == 401
+
+    # Invalid / expired JWT -> 401
+    r_bad_jwt = client.get("/audit/logs", headers={"Authorization": "Bearer invalid.jwt.token"})
+    assert r_bad_jwt.status_code == 401
+
+    expired_jwt = create_access_token(role="admin", expires_seconds=-10)
+    r_expired = client.get("/audit/logs", headers={"Authorization": f"Bearer {expired_jwt}"})
+    assert r_expired.status_code == 401
+
+    # Valid non-admin JWT (even when attempting ?role=admin spoofing) -> 403
+    for non_admin in ("viewer", "analyst", "manager"):
+        non_admin_jwt = create_access_token(role=non_admin, department="Sales")
+        r_denied = client.get(
+            "/audit/logs",
+            params={"role": "admin"},
+            headers={"Authorization": f"Bearer {non_admin_jwt}", "X-User-Role": "admin"},
+        )
         assert r_denied.status_code == 403
 
-    # Header mismatch spoofing attempt -> 403
-    r_spoof = client.get("/audit/logs", params={"role": "admin"}, headers={"X-User-Role": "viewer"})
-    assert r_spoof.status_code == 403
-
     # Ensure denied attempts were audited
-    assert all(ev.event_type == "audit_access" and ev.authorization_status == "denied" for ev in captured_audit_events)
+    assert all(ev.authorization_status == "denied" for ev in captured_audit_events)
 
-    # Admin access succeeds
+    # Admin access with valid signed JWT succeeds
+    admin_jwt = create_access_token(role="admin", user_id="sec_admin")
     mock_rows = [
         {
             "event_id": "evt-1",
             "timestamp": "2026-12-16T07:30:00",
-            "user_id": None,
+            "user_id": "sec_admin",
             "role": "manager",
             "department": "Sales",
             "event_type": "query_execution",
@@ -387,12 +389,19 @@ def test_audit_log_access_restrictions(client, captured_audit_events):
             "authorization_status": "allowed",
             "execution_status": "success",
             "denial_reason": None,
+            "masking_applied": None,
+            "response_masking_status": "unmasked",
+            "denied_columns": [],
             "execution_duration": 0.123,
             "endpoint": "POST /ask",
         }
     ]
     with patch.object(main.audit_logger, "query_logs", return_value=mock_rows) as mock_query:
-        r_ok = client.get("/audit/logs", params={"role": "admin", "filter_role": "manager", "only_denied_or_failed": False})
+        r_ok = client.get(
+            "/audit/logs",
+            params={"filter_role": "manager", "only_denied_or_failed": False},
+            headers={"Authorization": f"Bearer {admin_jwt}"},
+        )
         assert r_ok.status_code == 200
         assert r_ok.json()["total_returned"] == 1
         assert mock_query.called

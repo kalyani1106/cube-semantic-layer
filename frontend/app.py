@@ -83,6 +83,42 @@ with st.sidebar:
     if active_dept:
         meta_params["department"] = active_dept
 
+    if "admin_token" not in st.session_state:
+        st.session_state["admin_token"] = None
+
+    if selected_role == "admin":
+        with st.expander("🔑 Admin JWT Authentication", expanded=not bool(st.session_state.get("admin_token"))):
+            admin_secret_input = st.text_input(
+                "Admin Credential",
+                type="password",
+                help="Required to obtain a signed admin JWT for /audit/logs.",
+                key="admin_secret_input",
+            )
+            if st.button("Authenticate Admin", key="auth_admin_btn"):
+                try:
+                    with httpx.Client(base_url=api_base_url, timeout=5) as client:
+                        tok_res = client.post(
+                            "/auth/token",
+                            json={"role": "admin", "admin_secret": admin_secret_input},
+                        )
+                    if tok_res.status_code == 200:
+                        st.session_state["admin_token"] = tok_res.json().get("access_token")
+                        st.success("Admin JWT session active.")
+                    else:
+                        st.session_state["admin_token"] = None
+                        st.error("Authentication failed: invalid admin credential.")
+                except Exception as auth_exc:
+                    st.error(f"Auth request failed: {auth_exc}")
+            if st.session_state.get("admin_token"):
+                st.caption("🟢 Admin Bearer JWT active")
+                if st.button("Sign Out Admin", key="signout_admin_btn"):
+                    st.session_state["admin_token"] = None
+                    st.rerun()
+
+    auth_headers: dict[str, str] = {}
+    if selected_role == "admin" and st.session_state.get("admin_token"):
+        auth_headers["Authorization"] = f"Bearer {st.session_state['admin_token']}"
+
     st.markdown("---")
     st.subheader("System Health")
 
@@ -97,7 +133,7 @@ with st.sidebar:
             if health_res.status_code == 200 and health_res.json().get("status") == "ok":
                 backend_ok = True
 
-            meta_res = client.get("/metadata", params=meta_params)
+            meta_res = client.get("/metadata", params=meta_params, headers=auth_headers)
             if meta_res.status_code == 200:
                 metadata_summary = meta_res.json()
                 cube_ok = True
@@ -134,7 +170,7 @@ with st.sidebar:
     if st.button("🔄 Refresh Semantic Metadata"):
         try:
             with httpx.Client(base_url=api_base_url, timeout=10) as client:
-                ref_res = client.post("/metadata/refresh", params=meta_params)
+                ref_res = client.post("/metadata/refresh", params=meta_params, headers=auth_headers)
                 if ref_res.status_code == 200:
                     st.toast("Metadata cache successfully refreshed!", icon="✅")
                     metadata_summary = ref_res.json()
@@ -335,14 +371,22 @@ def suggest_followups(cube_query: dict[str, Any], catalog: dict[str, Any]) -> li
     return suggestions[:3]
 
 
-def render_audit_viewer(api_base_url: str, selected_role: str, timeout: int = 30) -> None:
+def render_audit_viewer(
+    api_base_url: str,
+    selected_role: str,
+    timeout: int = 30,
+    admin_token: str | None = None,
+) -> None:
     """Admin-only Security Audit Log Viewer panel."""
     st.subheader("🛡️ Security & Query Audit Logs")
     if selected_role != "admin":
         st.error("Access Denied: Administrator privileges are required to view audit records.")
         return
+    if not admin_token:
+        st.warning("Authentication Required: Enter your Admin Credential in the sidebar to obtain a signed JWT for viewing audit logs.")
+        return
 
-    st.caption("Centralized persistent audit trail of analytical queries, RBAC/RLS decisions, metadata access, and failures.")
+    st.caption("Centralized persistent audit trail of analytical queries, RBAC/RLS/CLS decisions, masking status, metadata access, and failures.")
 
     f_col1, f_col2, f_col3, f_col4 = st.columns(4)
     with f_col1:
@@ -368,7 +412,7 @@ def render_audit_viewer(api_base_url: str, selected_role: str, timeout: int = 30
     with d_col4:
         max_rows = st.number_input("Max Rows", min_value=10, max_value=500, value=100, step=10, key="audit_limit")
 
-    query_params: dict[str, Any] = {"role": selected_role, "limit": int(max_rows)}
+    query_params: dict[str, Any] = {"limit": int(max_rows)}
     if f_role != "All":
         query_params["filter_role"] = f_role
     if f_dept != "All":
@@ -389,7 +433,11 @@ def render_audit_viewer(api_base_url: str, selected_role: str, timeout: int = 30
 
     try:
         with httpx.Client(base_url=api_base_url, timeout=timeout) as client:
-            res = client.get("/audit/logs", params=query_params, headers={"X-User-Role": selected_role})
+            res = client.get(
+                "/audit/logs",
+                params=query_params,
+                headers={"Authorization": f"Bearer {admin_token}"},
+            )
         if res.status_code == 200:
             payload = res.json()
             logs = payload.get("logs", [])
@@ -409,6 +457,9 @@ def render_audit_viewer(api_base_url: str, selected_role: str, timeout: int = 30
                     "department",
                     "authorization_status",
                     "execution_status",
+                    "response_masking_status",
+                    "masking_applied",
+                    "denied_columns",
                     "requested_metrics",
                     "requested_dimensions",
                     "denial_reason",
@@ -421,8 +472,10 @@ def render_audit_viewer(api_base_url: str, selected_role: str, timeout: int = 30
                 st.dataframe(audit_df[ordered_cols], width="stretch")
             else:
                 st.info("No audit records match the selected filters.")
+        elif res.status_code == 401:
+            st.error("Authentication Failed (401): Admin JWT token is missing, invalid, or expired.")
         elif res.status_code == 403:
-            st.error("Access Denied: Administrator privileges are required to view audit logs.")
+            st.error("Access Denied (403): Administrator privileges are required to view audit logs.")
         else:
             st.error(f"Failed to fetch audit logs (HTTP {res.status_code}): {res.text}")
     except httpx.ConnectError:
@@ -440,9 +493,16 @@ def render_chat_history() -> None:
             status = msg.get("status")
 
             if status == "success":
+                hist_policies = msg.get("masking_policies", [])
+                hist_mask_badge = (
+                    f' <span class="metric-badge badge-ambiguous">Masked: {", ".join(hist_policies)}</span>'
+                    if msg.get("masking_status") == "masked"
+                    else ""
+                )
                 st.markdown(
                     f'<span class="metric-badge badge-success">Success</span> '
-                    f'<span class="metric-badge badge-unsupported">{msg.get("row_count", 0)} Rows</span>',
+                    f'<span class="metric-badge badge-unsupported">{msg.get("row_count", 0)} Rows</span>'
+                    f'{hist_mask_badge}',
                     unsafe_allow_html=True,
                 )
                 if msg.get("explanation"):
@@ -495,7 +555,12 @@ def render_chat_history() -> None:
 prompt_to_submit: str | None = None
 user_query: str | None = None
 if active_view == "🛡️ Security Audit Logs":
-    render_audit_viewer(api_base_url=api_base_url, selected_role=selected_role, timeout=request_timeout)
+    render_audit_viewer(
+        api_base_url=api_base_url,
+        selected_role=selected_role,
+        timeout=request_timeout,
+        admin_token=st.session_state.get("admin_token"),
+    )
 else:
     prompt_to_submit = render_example_prompts()
     render_chat_history()
@@ -519,7 +584,7 @@ if user_query:
                 if active_dept:
                     ask_payload["department"] = active_dept
                 with httpx.Client(base_url=api_base_url, timeout=request_timeout) as client:
-                    response = client.post("/ask", json=ask_payload)
+                    response = client.post("/ask", json=ask_payload, headers=auth_headers)
 
                 elapsed = time.time() - start_time
 
@@ -529,6 +594,8 @@ if user_query:
                     results = data.get("results", [])
                     row_count = data.get("row_count", len(results))
                     explanation = data.get("explanation", "")
+                    masking_status = data.get("masking_status", "unmasked")
+                    masking_policies = data.get("masking_policies", [])
                     followups = suggest_followups(cube_query, metadata_summary)
 
                     msg_data = {
@@ -538,15 +605,23 @@ if user_query:
                         "generated_cube_query": cube_query,
                         "results": results,
                         "row_count": row_count,
+                        "masking_status": masking_status,
+                        "masking_policies": masking_policies,
                         "elapsed": elapsed,
                         "followups": followups,
                     }
                     st.session_state.messages.append(msg_data)
 
+                    mask_badge = (
+                        f' <span class="metric-badge badge-ambiguous">Masked: {", ".join(masking_policies)}</span>'
+                        if masking_status == "masked"
+                        else ""
+                    )
                     st.markdown(
                         f'<span class="metric-badge badge-success">Success</span> '
                         f'<span class="metric-badge badge-unsupported">{row_count} Rows</span> '
-                        f'<span class="metric-badge badge-unsupported">{elapsed:.1f}s</span>',
+                        f'<span class="metric-badge badge-unsupported">{elapsed:.1f}s</span>'
+                        f'{mask_badge}',
                         unsafe_allow_html=True,
                     )
                     if explanation:
@@ -568,6 +643,22 @@ if user_query:
                         for idx, fu in enumerate(followups):
                             with f_cols[idx]:
                                 st.caption(f"💡 {fu}")
+
+                elif response.status_code in (401, 403):
+                    detail = response.json().get("detail", "Access denied.")
+                    badge_label = "Authentication Required (401)" if response.status_code == 401 else "Access Denied (403)"
+                    msg_data = {
+                        "question": user_query,
+                        "status": "error",
+                        "detail": f"HTTP {response.status_code}: {detail}",
+                        "elapsed": elapsed,
+                    }
+                    st.session_state.messages.append(msg_data)
+                    st.markdown(
+                        f'<span class="metric-badge badge-error">{badge_label}</span>',
+                        unsafe_allow_html=True,
+                    )
+                    st.error(f"**{badge_label}:** {detail}")
 
                 elif response.status_code == 422:
                     detail = response.json().get("detail", "Request validation failed.")

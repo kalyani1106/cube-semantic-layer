@@ -55,6 +55,9 @@ class AuditEvent:
     requested_metrics: list[str] = field(default_factory=list)
     requested_dimensions: list[str] = field(default_factory=list)
     denial_reason: str | None = None
+    masking_applied: str | None = None
+    response_masking_status: str = "unmasked"
+    denied_columns: list[str] = field(default_factory=list)
     event_id: str = field(default_factory=lambda: str(uuid.uuid4()))
     timestamp: str = field(
         default_factory=lambda: datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S.%f")
@@ -84,6 +87,9 @@ class AuditLogger:
         authorization_status VARCHAR(32) NOT NULL,
         execution_status VARCHAR(32) NOT NULL,
         denial_reason VARCHAR(512) NULL,
+        masking_applied VARCHAR(256) NULL,
+        response_masking_status VARCHAR(32) NOT NULL DEFAULT 'unmasked',
+        denied_columns JSON NULL,
         execution_duration DOUBLE NOT NULL,
         endpoint VARCHAR(128) NOT NULL,
         INDEX idx_audit_timestamp (timestamp),
@@ -106,9 +112,12 @@ class AuditLogger:
         authorization_status,
         execution_status,
         denial_reason,
+        masking_applied,
+        response_masking_status,
+        denied_columns,
         execution_duration,
         endpoint
-    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
+    ) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s);
     """
 
     def __init__(
@@ -141,13 +150,21 @@ class AuditLogger:
         )
 
     def ensure_schema(self) -> None:
-        """Create the dedicated audit_logs table if it does not already exist."""
+        """Create or safely migrate the dedicated audit_logs table."""
         if self._schema_initialized:
             return
         conn = self._connect()
         try:
             with conn.cursor() as cursor:
                 cursor.execute(self.CREATE_TABLE_SQL)
+                cursor.execute("SHOW COLUMNS FROM audit_logs;")
+                existing_cols = {row["Field"] for row in cursor.fetchall()}
+                if "masking_applied" not in existing_cols:
+                    cursor.execute("ALTER TABLE audit_logs ADD COLUMN masking_applied VARCHAR(256) NULL AFTER denial_reason;")
+                if "response_masking_status" not in existing_cols:
+                    cursor.execute("ALTER TABLE audit_logs ADD COLUMN response_masking_status VARCHAR(32) NOT NULL DEFAULT 'unmasked' AFTER masking_applied;")
+                if "denied_columns" not in existing_cols:
+                    cursor.execute("ALTER TABLE audit_logs ADD COLUMN denied_columns JSON NULL AFTER response_masking_status;")
             self._schema_initialized = True
         finally:
             conn.close()
@@ -159,9 +176,12 @@ class AuditLogger:
             sanitized_reason = sanitize_audit_text(event.denial_reason)
             metrics_json = json.dumps([str(m) for m in (event.requested_metrics or [])])
             dims_json = json.dumps([str(d) for d in (event.requested_dimensions or [])])
+            denied_json = json.dumps([str(c) for c in (event.denied_columns or [])])
             safe_user_id = sanitize_audit_text(event.user_id, max_length=128) if event.user_id else None
             safe_role = (event.role or "none")[:64]
             safe_dept = event.department[:64] if event.department else None
+            safe_masking = sanitize_audit_text(event.masking_applied, max_length=256) if event.masking_applied else None
+            safe_mask_status = (event.response_masking_status or "unmasked")[:32]
 
             conn = self._connect()
             try:
@@ -180,6 +200,9 @@ class AuditLogger:
                             event.authorization_status[:32],
                             event.execution_status[:32],
                             sanitized_reason,
+                            safe_masking,
+                            safe_mask_status,
+                            denied_json,
                             round(float(event.execution_duration), 6),
                             event.endpoint[:128],
                         ),
@@ -249,6 +272,9 @@ class AuditLogger:
                 authorization_status,
                 execution_status,
                 denial_reason,
+                masking_applied,
+                response_masking_status,
+                denied_columns,
                 execution_duration,
                 endpoint
             FROM audit_logs
@@ -272,7 +298,7 @@ class AuditLogger:
             ts = item.get("timestamp")
             if isinstance(ts, datetime):
                 item["timestamp"] = ts.isoformat()
-            for json_col in ("requested_metrics", "requested_dimensions"):
+            for json_col in ("requested_metrics", "requested_dimensions", "denied_columns"):
                 val = item.get(json_col)
                 if isinstance(val, str):
                     try:

@@ -2,6 +2,21 @@ from typing import Any
 from pydantic import BaseModel, Field, model_validator
 
 
+class TokenRequest(BaseModel):
+    role: str = Field(default="viewer", description="Requested role: admin, analyst, viewer, manager")
+    department: str | None = Field(default=None, description="Department context: Sales, HR, Finance")
+    user_id: str | None = Field(default=None, max_length=128)
+    admin_secret: str | None = Field(default=None, description="Required when requesting an admin token")
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    role: str
+    department: str | None = None
+    user_id: str | None = None
+
+
 class AskRequest(BaseModel):
     question: str = Field(min_length=3, max_length=1000)
     role: str | None = Field(
@@ -73,6 +88,8 @@ class AskResponse(BaseModel):
     generated_cube_query: dict[str, Any]
     results: list[dict[str, Any]]
     row_count: int
+    masking_status: str = "unmasked"
+    masking_policies: list[str] = Field(default_factory=list)
 
 
 class MetadataResponse(BaseModel):
@@ -95,6 +112,9 @@ class AuditLogEntry(BaseModel):
     authorization_status: str
     execution_status: str
     denial_reason: str | None = None
+    masking_applied: str | None = None
+    response_masking_status: str = "unmasked"
+    denied_columns: list[str] = Field(default_factory=list)
     execution_duration: float
     endpoint: str
 

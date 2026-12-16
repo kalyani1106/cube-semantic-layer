@@ -66,6 +66,11 @@ class LLMQueryPlanner:
 
     def _build_system_prompt(self, question: str, security_context: dict[str, Any] | None = None) -> str:
         catalog_prompt = self.catalog.format_catalog_for_prompt(question, security_context=security_context)
+        salary_hint = (
+            "; compensation, pay -> emp.average_salary or emp.total_salary"
+            if "emp.total_salary" in catalog_prompt or "emp.average_salary" in catalog_prompt
+            else ""
+        )
 
         return f"""You are an expert AI Semantic Layer Query Planner for Cube Core.
 Your goal is to translate natural language analytical business questions into a structured Cube Core query plan.
@@ -95,7 +100,7 @@ OUTPUT JSON SCHEMA:
 }}
 
 FIELD INSTRUCTIONS:
-- "measures": Array of exact measure names from the catalog. The measure name is strictly the exact identifier specified after "Measure name:" (e.g. `orders.total_revenue`, `orders.total_orders`, `emp.average_salary`). NEVER use the aggregation type (such as `countDistinct`, `sum`, `count`, `avg`) as part of a measure name. Include ONLY the measure(s) directly answering the question asked. Do NOT include extra, redundant, or unrelated measures.
+- "measures": Array of exact measure names from the catalog. The measure name is strictly the exact identifier specified after "Measure name:" (e.g. `orders.total_revenue`, `orders.total_orders`, `emp.count`). NEVER use the aggregation type (such as `countDistinct`, `sum`, `count`, `avg`) as part of a measure name. Include ONLY the measure(s) directly answering the question asked. Do NOT include extra, redundant, or unrelated measures.
 - "dimensions": Array of exact dimension names for grouping/breakdown across ALL categories (e.g. "by department", "in each city"). Leave empty [] if the user does NOT ask to group across categories.
 - "timeDimensions": Array of time dimension objects ONLY if the user specifically requests a time-based trend or breakdown (e.g. monthly, yearly). Leave empty [] if no time analysis is asked. NEVER output template placeholders like "YYYY-MM-DD".
 - "filters": Array of filter objects ONLY when the user's question explicitly mentions a specific target attribute value. Format: [{{"member": "cube.dimension", "operator": "equals", "values": ["<exact_value_from_user_question>"]}}].
@@ -107,7 +112,7 @@ FIELD INSTRUCTIONS:
 PLANNING RULES:
 1. SEMANTIC MATCHING:
    - Carefully inspect member names, types, and descriptions in the catalog to understand their business meaning.
-   - Match synonyms by concept (e.g. sales, turnover, earnings, revenue -> orders.total_revenue; headcount, workforce, staff size -> emp.count; volume, units sold -> orders.total_quantity; compensation, pay -> emp.average_salary or emp.total_salary).
+   - Match synonyms by concept (e.g. sales, turnover, earnings, revenue -> orders.total_revenue; headcount, workforce, staff size -> emp.count; volume, units sold -> orders.total_quantity{salary_hint}).
    - Differentiate similar metrics by their definitions:
      * Total sales revenue, turnover, earnings, and financial performance from transactions always correspond to orders.total_revenue (which calculates quantity * price from customer orders).
      * products.total_price is merely the sum of catalog unit list prices, NOT sales revenue or volume. Never use products.total_price for sales, revenue, or quantity questions.

@@ -3,6 +3,7 @@ import time
 from typing import Any
 
 from cube_client import CubeClient
+from security_policy import filter_raw_metadata_for_role
 
 logger = logging.getLogger(__name__)
 
@@ -80,6 +81,9 @@ class MetadataCatalog:
 
         logger.info("Fetching fresh metadata from Cube Core (context=%s)...", cache_key)
         raw = self.cube_client.get_metadata(security_context=effective_ctx)
+        groups = effective_ctx.get("groups", [])
+        active_role = groups[0] if groups else "none"
+        raw = filter_raw_metadata_for_role(raw, active_role)
         self._parse_metadata(raw)
         self._raw_metadata = raw
         self._last_fetched = now

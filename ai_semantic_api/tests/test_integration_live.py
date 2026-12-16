@@ -102,3 +102,66 @@ def test_live_customer_reviews_average_rating(live_client):
     assert data["status"] == "success"
     assert "customer_reviews.average_rating" in data["generated_cube_query"]["measures"]
     assert len(data["results"]) > 0
+
+
+def test_live_direct_cube_cls_blocks_viewer_restricted_columns():
+    """Direct Cube API query by viewer on restricted customer_name must be rejected with HTTP 403."""
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as exc:
+        main.cube_client.load_query(
+            {"dimensions": ["customers.customer_name"], "measures": ["customers.count"], "limit": 5},
+            security_context={"groups": ["viewer"], "department": "Sales"},
+        )
+    assert exc.value.status_code == 403
+
+
+def test_live_analyst_dynamic_masking_end_to_end(live_client):
+    """End-to-end test: Analyst querying employee count by employee name receives server-side masked names."""
+    response = live_client.post(
+        "/ask",
+        json={
+            "question": "Show employee headcount by employee name",
+            "role": "analyst",
+            "department": "HR",
+        },
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "success"
+    assert data["masking_status"] == "masked"
+    assert any("emp.employee_name:partial" in p for p in data.get("masking_policies", []))
+    assert len(data["results"]) > 0
+    for row in data["results"]:
+        val = row.get("emp.employee_name")
+        if val is not None:
+            assert str(val).endswith("*****")
+
+
+def test_live_audit_logs_auth_hardening(live_client):
+    """End-to-end test: /audit/logs rejects unauthenticated/spoofed requests (401) and non-admin JWT (403)."""
+    from auth import create_access_token
+
+    assert live_client.get("/audit/logs?role=admin").status_code == 401
+
+    analyst_token = create_access_token(user_id="live-analyst", role="analyst", department="HR")
+    assert (
+        live_client.get(
+            "/audit/logs?role=admin",
+            headers={"Authorization": f"Bearer {analyst_token}", "X-User-Role": "admin"},
+        ).status_code
+        == 403
+    )
+
+    secret = os.getenv("ADMIN_ACCESS_SECRET") or os.getenv("CUBEJS_API_SECRET", "")
+    token_resp = live_client.post("/auth/token", json={"role": "admin", "admin_secret": secret})
+    assert token_resp.status_code == 200
+    admin_token = token_resp.json()["access_token"]
+
+    audit_resp = live_client.get(
+        "/audit/logs?limit=5",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
+    assert audit_resp.status_code == 200
+    assert "logs" in audit_resp.json()
+

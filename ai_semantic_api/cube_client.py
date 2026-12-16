@@ -87,6 +87,22 @@ class CubeClient:
                 if not response.ok:
                     err_text = response.text[:2000]
                     logger.error("Cube query execution error (HTTP %d): %s", response.status_code, err_text)
+                    err_lower = err_text.lower()
+                    if response.status_code == 401:
+                        raise HTTPException(
+                            status_code=401,
+                            detail="Cube authentication failed.",
+                        )
+                    if (
+                        response.status_code == 403
+                        or "access denied" in err_lower
+                        or "valid department required" in err_lower
+                        or "hidden member" in err_lower
+                    ):
+                        raise HTTPException(
+                            status_code=403,
+                            detail="Access denied by semantic layer security policy.",
+                        )
                     raise HTTPException(
                         status_code=502,
                         detail=f"Cube execution failed (HTTP {response.status_code}): {err_text}",
@@ -97,10 +113,17 @@ class CubeClient:
                     time.sleep(1)
                     continue
                 if "error" in data:
-                    logger.error("Cube returned execution error in body: %s", data["error"])
+                    err_body = str(data["error"])
+                    logger.error("Cube returned execution error in body: %s", err_body)
+                    err_lower = err_body.lower()
+                    if "access denied" in err_lower or "valid department required" in err_lower or "hidden member" in err_lower:
+                        raise HTTPException(
+                            status_code=403,
+                            detail="Access denied by semantic layer security policy.",
+                        )
                     raise HTTPException(
                         status_code=502,
-                        detail=f"Cube query error: {data['error']}",
+                        detail=f"Cube query error: {err_body}",
                     )
                 return data
             except HTTPException:

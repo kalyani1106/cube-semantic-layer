@@ -36,4 +36,25 @@
       - name: count
         type: count
 
+    access_policy:
+      - group: admin
+        member_level:
+          includes: "*"
+
+      - group: analyst
+        member_level:
+          includes: "*"
+
+      - group: manager
+        member_level:
+          includes: "*"
+
+      - group: viewer
+        member_level:
+          includes:
+            - customer_id
+            - city
+            - department
+            - count
+
     pre_aggregations: []

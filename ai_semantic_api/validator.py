@@ -4,6 +4,7 @@ from typing import Any
 from fastapi import HTTPException
 from metadata import MetadataCatalog
 from models import QueryFilter, QueryPlan, QueryTimeDimension
+from security_policy import find_denied_members_for_plan, validate_plan_anti_inference, validate_query_cls
 
 logger = logging.getLogger(__name__)
 
@@ -71,6 +72,21 @@ class QueryValidator:
         """Validate a QueryPlan against Cube metadata and produce a secure, sanitized Cube query."""
         # Ensure metadata is populated for this security context
         self.catalog.get_metadata(security_context=security_context)
+
+        active_role = "admin"
+        if security_context is not None:
+            groups = security_context.get("groups", [])
+            active_role = groups[0] if groups else "none"
+
+        # Enforce Column-Level Security and anti-inference before unsupported/unknown-member
+        # or order-rewriting checks so unauthorized attempts return HTTP 403 Forbidden.
+        cls_denied = find_denied_members_for_plan(plan, active_role)
+        if cls_denied:
+            raise HTTPException(
+                status_code=403,
+                detail=f"Access denied: role '{active_role}' is not authorized to access column(s): {', '.join(cls_denied)}.",
+            )
+        validate_plan_anti_inference(plan, active_role)
 
         # Handle unsupported calculations
         if plan.status == "unsupported":
@@ -308,5 +324,8 @@ class QueryValidator:
 
         if safe_order:
             cube_query["order"] = safe_order
+
+        # Final CLS and anti-inference enforcement across measures, dimensions, filters, and order
+        validate_query_cls(cube_query, active_role)
 
         return cube_query
