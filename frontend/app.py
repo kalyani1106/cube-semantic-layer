@@ -59,7 +59,13 @@ st.markdown(
 # ---------------------------------------------------------
 with st.sidebar:
     st.title("⚙️ System Control")
-    api_base_url = st.text_input("FastAPI Base URL", value="http://127.0.0.1:8000")
+    api_base_url = st.text_input(
+    "FastAPI Base URL",
+    value=st.secrets.get(
+        "API_BASE_URL",
+        "https://cube-semantic-layer.vercel.app"
+    )
+)
     request_timeout = st.slider("Request Timeout (seconds)", min_value=10, max_value=180, value=90)
 
     st.markdown("---")
