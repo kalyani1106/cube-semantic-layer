@@ -1,0 +1,16 @@
+FROM python:3.12-slim
+
+WORKDIR /app
+
+COPY ai_semantic_api/requirements.txt ./ai_semantic_api/requirements.txt
+RUN pip install --no-cache-dir -r ai_semantic_api/requirements.txt
+
+COPY ai_semantic_api ./ai_semantic_api
+COPY model ./model
+
+ENV PYTHONPATH=/app/ai_semantic_api
+ENV PYTHONUNBUFFERED=1
+
+EXPOSE 8000
+
+CMD ["sh", "-c", "uvicorn ai_semantic_api.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

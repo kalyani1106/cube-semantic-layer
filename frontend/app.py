@@ -1,9 +1,23 @@
 import json
+import os
 import time
 from typing import Any
 import httpx
 import pandas as pd
 import streamlit as st
+
+
+def _get_default_api_base_url() -> str:
+    env_url = os.getenv("API_BASE_URL", "").strip()
+    if env_url:
+        return env_url.rstrip("/")
+    try:
+        secret_url = str(st.secrets.get("API_BASE_URL", "")).strip()
+        if secret_url:
+            return secret_url.rstrip("/")
+    except Exception:
+        pass
+    return "https://zesty-happiness-production.up.railway.app"
 
 # Configure Page
 st.set_page_config(
@@ -60,12 +74,9 @@ st.markdown(
 with st.sidebar:
     st.title("⚙️ System Control")
     api_base_url = st.text_input(
-    "FastAPI Base URL",
-    value=st.secrets.get(
-        "API_BASE_URL",
-        "https://cube-semantic-layer.vercel.app"
-    )
-)
+        "FastAPI Base URL",
+        value=_get_default_api_base_url(),
+    ).strip().rstrip("/")
     request_timeout = st.slider("Request Timeout (seconds)", min_value=10, max_value=180, value=90)
 
     st.markdown("---")

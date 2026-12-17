@@ -51,4 +51,5 @@ websockets==17.2
 psycopg2-binary>=2.9.13
 pyyaml>=6.0.3
 openai>=1.50.0
-PyMySQL
+PyMySQL>=1.1.0
+google-genai>=2.0.0

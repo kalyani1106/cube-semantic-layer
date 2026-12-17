@@ -28,6 +28,10 @@ function getEnv() {
 }
 
 module.exports = {
+  cacheAndQueueDriver:
+    process.env.CUBEJS_CACHE_AND_QUEUE_DRIVER ||
+    (process.env.CUBEJS_CUBESTORE_HOST ? 'cubestore' : 'memory'),
+
   driverFactory: ({ dataSource }) => {
     const env = getEnv();
 
@@ -35,11 +39,11 @@ module.exports = {
 if (dataSource === 'clickhouse') {
   return {
     type: 'clickhouse',
-    host: env.CUBEJS_DS_CLICKHOUSE_DB_HOST || 'clickhouse-server',
-    port: parseInt(env.CUBEJS_DS_CLICKHOUSE_DB_PORT || '8123', 10),
-    database: env.CUBEJS_DS_CLICKHOUSE_DB_NAME || 'analytics',
-    username: env.CUBEJS_DS_CLICKHOUSE_DB_USER || 'admin',
-    password: env.CUBEJS_DS_CLICKHOUSE_DB_PASS || '',
+    host: env.CUBEJS_DS_CLICKHOUSE_DB_HOST || process.env.CUBEJS_DS_CLICKHOUSE_DB_HOST || 'clickhouse-server',
+    port: parseInt(env.CUBEJS_DS_CLICKHOUSE_DB_PORT || process.env.CUBEJS_DS_CLICKHOUSE_DB_PORT || '8123', 10),
+    database: env.CUBEJS_DS_CLICKHOUSE_DB_NAME || process.env.CUBEJS_DS_CLICKHOUSE_DB_NAME || 'analytics',
+    username: env.CUBEJS_DS_CLICKHOUSE_DB_USER || process.env.CUBEJS_DS_CLICKHOUSE_DB_USER || 'admin',
+    password: env.CUBEJS_DS_CLICKHOUSE_DB_PASS || process.env.CUBEJS_DS_CLICKHOUSE_DB_PASS || '',
   };
 }
 
@@ -54,11 +58,25 @@ if (dataSource === 'clickhouse') {
       };
     }
 
-    const host = env.CUBEJS_DB_HOST || process.env.CUBEJS_DB_HOST || 'host.docker.internal';
-    const port = parseInt(env.CUBEJS_DB_PORT || (process.env.CUBEJS_DB_PORT === '5432' ? '3306' : process.env.CUBEJS_DB_PORT) || '3306', 10);
-    const database = env.CUBEJS_DB_NAME || (process.env.CUBEJS_DB_NAME === 'dremio_demo' ? 'Mall_Database' : process.env.CUBEJS_DB_NAME) || 'Mall_Database';
-    const user = env.CUBEJS_DB_USER || (process.env.CUBEJS_DB_USER === 'postgres' ? 'root' : process.env.CUBEJS_DB_USER) || 'root';
-    const password = env.CUBEJS_DB_PASS || process.env.CUBEJS_DB_PASS || '';
+    const host = env.CUBEJS_DB_HOST || process.env.CUBEJS_DB_HOST || process.env.MYSQLHOST || 'host.docker.internal';
+    const port = parseInt(
+      env.CUBEJS_DB_PORT ||
+        (process.env.CUBEJS_DB_PORT === '5432' ? '3306' : process.env.CUBEJS_DB_PORT) ||
+        process.env.MYSQLPORT ||
+        '3306',
+      10
+    );
+    const database =
+      env.CUBEJS_DB_NAME ||
+      (process.env.CUBEJS_DB_NAME === 'dremio_demo' ? 'Mall_Database' : process.env.CUBEJS_DB_NAME) ||
+      process.env.MYSQLDATABASE ||
+      'Mall_Database';
+    const user =
+      env.CUBEJS_DB_USER ||
+      (process.env.CUBEJS_DB_USER === 'postgres' ? 'root' : process.env.CUBEJS_DB_USER) ||
+      process.env.MYSQLUSER ||
+      'root';
+    const password = env.CUBEJS_DB_PASS || process.env.CUBEJS_DB_PASS || process.env.MYSQLPASSWORD || '';
 
     // Primary active runtime database: MySQL Server 8.0 (Mall_Database)
     return {

@@ -1,10 +1,17 @@
 import logging
 import os
+import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
 
+_API_DIR = str(Path(__file__).resolve().parent)
+if _API_DIR not in sys.path:
+    sys.path.insert(0, _API_DIR)
+
 from fastapi import FastAPI, Header, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
 
 from audit_logger import ALLOWED_DEPARTMENTS, ALLOWED_ROLES, AuditEvent, AuditLogger
 from auth import (
@@ -71,7 +78,10 @@ def load_env_file() -> None:
 load_env_file()
 
 # Core Configuration
-CUBE_URL = os.getenv("CUBE_URL", "http://localhost:4000")
+_raw_cube_url = os.getenv("CUBE_URL", "http://localhost:4000").strip()
+if _raw_cube_url and not _raw_cube_url.startswith(("http://", "https://")):
+    _raw_cube_url = f"http://{_raw_cube_url}"
+CUBE_URL = _raw_cube_url.rstrip("/")
 CUBE_API_SECRET = os.getenv("CUBEJS_API_SECRET", "")
 
 # AI Provider Configuration (Default: Google Gemini Free API Tier)
@@ -85,13 +95,13 @@ OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "llama3.2:3b")
 
 # Database Discovery Configuration (Default: MySQL Mall_Database)
 DB_TYPE = os.getenv("CUBEJS_DB_TYPE", "mysql")
-DB_HOST = os.getenv("CUBEJS_DB_HOST", "127.0.0.1")
+DB_HOST = os.getenv("CUBEJS_DB_HOST") or os.getenv("MYSQLHOST") or "127.0.0.1"
 if DB_HOST == "host.docker.internal":
     DB_HOST = "127.0.0.1"
-DB_PORT = int(os.getenv("CUBEJS_DB_PORT", 3306))
-DB_NAME = os.getenv("CUBEJS_DB_NAME", "Mall_Database")
-DB_USER = os.getenv("CUBEJS_DB_USER", "root")
-DB_PASS = os.getenv("CUBEJS_DB_PASS", "")
+DB_PORT = int(os.getenv("CUBEJS_DB_PORT") or os.getenv("MYSQLPORT") or 3306)
+DB_NAME = os.getenv("CUBEJS_DB_NAME") or os.getenv("MYSQLDATABASE") or "Mall_Database"
+DB_USER = os.getenv("CUBEJS_DB_USER") or os.getenv("MYSQLUSER") or "root"
+DB_PASS = os.getenv("CUBEJS_DB_PASS") or os.getenv("MYSQLPASSWORD") or ""
 
 def build_security_context(
     role: str | None = "admin",
@@ -156,15 +166,26 @@ schema_discoverer = SchemaDiscoverer(
     dbtype=DB_TYPE,
 )
 semantic_generator = SemanticMetadataGenerator()
+_temp_root = Path(tempfile.gettempdir())
 lifecycle_manager = ModelLifecycleManager(
-    staging_dir="/tmp/staged_models",
-    cubes_dir="/tmp/model/cubes",
+    staging_dir=Path(os.getenv("STAGED_MODELS_DIR") or (_temp_root / "staged_models")),
+    cubes_dir=Path(os.getenv("CUBES_DIR") or (_temp_root / "model" / "cubes")),
 )
 
 app = FastAPI(
     title="AI Semantic Layer API",
     description="Metadata-driven AI semantic query system with multi-database support and pluggable AI providers.",
     version="0.3.0",
+)
+
+_cors_origins_raw = os.getenv("CORS_ORIGINS", "*").strip()
+_cors_origins = ["*"] if _cors_origins_raw == "*" else [o.strip() for o in _cors_origins_raw.split(",") if o.strip()]
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=_cors_origins,
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 
