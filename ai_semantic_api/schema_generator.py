@@ -1,3 +1,4 @@
+
 import logging
 import os
 import shutil
@@ -59,13 +60,13 @@ class SemanticMember:
     sql: str | None = None
     description: str = ""
     primary_key: bool = False
-    provenance: str = "schema_fact"  # schema_fact, heuristic_suggestion, ai_suggestion
+    provenance: str = "schema_fact"
 
 
 @dataclass
 class SemanticJoin:
     name: str
-    relationship: str  # many_to_one, one_to_many, one_to_one
+    relationship: str
     sql: str
     provenance: str = "schema_fact"
 
@@ -99,7 +100,7 @@ class SemanticModelCandidate:
 # ---------------------------------------------------------------------------
 
 class SchemaDiscoverer:
-    """Discovers relational tables, columns, types, primary keys, and foreign keys from MySQL or PostgreSQL."""
+    """Discovers relational tables, columns, types, primary keys, and foreign keys."""
 
     def __init__(
         self,
@@ -120,6 +121,7 @@ class SchemaDiscoverer:
     def connect(self):
         if self.dbtype == "mysql":
             import pymysql
+
             return pymysql.connect(
                 host=self.host,
                 port=self.port,
@@ -127,6 +129,7 @@ class SchemaDiscoverer:
                 password=self.password,
                 database=self.dbname,
             )
+
         return psycopg2.connect(
             host=self.host,
             port=self.port,
@@ -137,12 +140,19 @@ class SchemaDiscoverer:
 
     def discover_schema(self, target_schema: str | None = None) -> DiscoveredSchema:
         """Inspects information_schema to extract physical schema information."""
-        target_schema = target_schema or self.dbname if self.dbtype == "mysql" else (target_schema or "public")
+
+        if self.dbtype == "mysql":
+            target_schema = target_schema or self.dbname
+        else:
+            target_schema = target_schema or "public"
+
         discovered = DiscoveredSchema()
 
         conn = self.connect()
+
         try:
             with conn.cursor() as cur:
+
                 # 1. Discover tables
                 cur.execute(
                     """
@@ -153,6 +163,7 @@ class SchemaDiscoverer:
                     """,
                     (target_schema,),
                 )
+
                 tables = cur.fetchall()
 
                 # 2. Discover Primary Keys
@@ -163,16 +174,20 @@ class SchemaDiscoverer:
                     JOIN information_schema.key_column_usage kcu
                       ON tc.constraint_name = kcu.constraint_name
                       AND tc.table_schema = kcu.table_schema
-                    WHERE tc.table_schema = %s AND tc.constraint_type = 'PRIMARY KEY';
+                    WHERE tc.table_schema = %s
+                      AND tc.constraint_type = 'PRIMARY KEY';
                     """,
                     (target_schema,),
                 )
+
                 pks_by_table: dict[str, list[str]] = {}
+
                 for tbl, col in cur.fetchall():
                     pks_by_table.setdefault(tbl, []).append(col)
 
                 # 3. Discover Foreign Keys
                 fks_by_table: dict[str, list[dict[str, str]]] = {}
+
                 if self.dbtype == "mysql":
                     cur.execute(
                         """
@@ -182,10 +197,12 @@ class SchemaDiscoverer:
                             referenced_table_name AS foreign_table_name,
                             referenced_column_name AS foreign_column_name
                         FROM information_schema.key_column_usage
-                        WHERE table_schema = %s AND referenced_table_name IS NOT NULL;
+                        WHERE table_schema = %s
+                          AND referenced_table_name IS NOT NULL;
                         """,
                         (target_schema,),
                     )
+
                 else:
                     cur.execute(
                         """
@@ -194,18 +211,19 @@ class SchemaDiscoverer:
                             kcu.column_name,
                             ccu.table_name AS foreign_table_name,
                             ccu.column_name AS foreign_column_name
-                        FROM
-                            information_schema.table_constraints AS tc
-                            JOIN information_schema.key_column_usage AS kcu
-                              ON tc.constraint_name = kcu.constraint_name
-                              AND tc.table_schema = kcu.table_schema
-                            JOIN information_schema.constraint_column_usage AS ccu
-                              ON ccu.constraint_name = tc.constraint_name
-                              AND ccu.table_schema = tc.table_schema
-                        WHERE tc.table_schema = %s AND tc.constraint_type = 'FOREIGN KEY';
+                        FROM information_schema.table_constraints AS tc
+                        JOIN information_schema.key_column_usage AS kcu
+                          ON tc.constraint_name = kcu.constraint_name
+                          AND tc.table_schema = kcu.table_schema
+                        JOIN information_schema.constraint_column_usage AS ccu
+                          ON ccu.constraint_name = tc.constraint_name
+                          AND ccu.table_schema = tc.table_schema
+                        WHERE tc.table_schema = %s
+                          AND tc.constraint_type = 'FOREIGN KEY';
                         """,
                         (target_schema,),
                     )
+
                 for tbl, col, ftbl, fcol in cur.fetchall():
                     fks_by_table.setdefault(tbl, []).append({
                         "column": col,
@@ -213,7 +231,7 @@ class SchemaDiscoverer:
                         "foreign_column": fcol,
                     })
 
-                # 4. Discover Columns for each table
+                # 4. Discover Columns
                 for schema_name, tbl_name in tables:
                     cur.execute(
                         """
@@ -224,14 +242,21 @@ class SchemaDiscoverer:
                         """,
                         (schema_name, tbl_name),
                     )
+
                     cols_data = cur.fetchall()
+
                     pks = pks_by_table.get(tbl_name, [])
                     fks = fks_by_table.get(tbl_name, [])
 
                     col_objects = []
+
                     for col_name, data_type, is_nullable in cols_data:
                         is_pk = col_name in pks
-                        fk_info = next((f for f in fks if f["column"] == col_name), None)
+
+                        fk_info = next(
+                            (f for f in fks if f["column"] == col_name),
+                            None,
+                        )
 
                         col_objects.append(
                             ColumnInfo(
@@ -240,8 +265,12 @@ class SchemaDiscoverer:
                                 is_nullable=(is_nullable.upper() == "YES"),
                                 is_primary_key=is_pk,
                                 is_foreign_key=(fk_info is not None),
-                                foreign_table=fk_info["foreign_table"] if fk_info else None,
-                                foreign_column=fk_info["foreign_column"] if fk_info else None,
+                                foreign_table=(
+                                    fk_info["foreign_table"] if fk_info else None
+                                ),
+                                foreign_column=(
+                                    fk_info["foreign_column"] if fk_info else None
+                                ),
                             )
                         )
 
@@ -256,7 +285,11 @@ class SchemaDiscoverer:
         finally:
             conn.close()
 
-        logger.info(f"Discovered {len(discovered.tables)} tables in schema '{target_schema}'")
+        logger.info(
+            f"Discovered {len(discovered.tables)} tables "
+            f"in schema '{target_schema}'"
+        )
+
         return discovered
 
 
@@ -265,7 +298,7 @@ class SchemaDiscoverer:
 # ---------------------------------------------------------------------------
 
 class SemanticMetadataGenerator:
-    """Converts raw physical schema information into candidate semantic models."""
+    """Converts physical schema information into candidate semantic models."""
 
     TYPE_MAPPING = {
         "character varying": "string",
@@ -304,20 +337,28 @@ class SemanticMetadataGenerator:
         data_source: str = "default",
         ai_descriptions: dict[str, str] | None = None,
     ) -> SemanticModelCandidate:
-        """Generates a candidate semantic model with measures, dimensions, and joins."""
+
         ai_descriptions = ai_descriptions or {}
+
         cube_name = table_info.name
+
         table_desc = ai_descriptions.get(
             cube_name,
-            f"Semantic model for {table_info.name} entity derived from {table_info.schema}.{table_info.name}."
+            f"Semantic model for {table_info.name} entity "
+            f"derived from {table_info.schema}.{table_info.name}.",
         )
 
         dimensions: list[SemanticMember] = []
         measures: list[SemanticMember] = []
         joins: list[SemanticJoin] = []
-        provenance_counts = {"schema_fact": 0, "heuristic_suggestion": 0, "ai_suggestion": 0}
 
-        # 1. Primary Record Count Measure (standard Cube practice)
+        provenance_counts = {
+            "schema_fact": 0,
+            "heuristic_suggestion": 0,
+            "ai_suggestion": 0,
+        }
+
+        # 1. Primary Record Count Measure
         measures.append(
             SemanticMember(
                 name="count",
@@ -326,15 +367,25 @@ class SemanticMetadataGenerator:
                 provenance="schema_fact",
             )
         )
+
         provenance_counts["schema_fact"] += 1
 
-        # 2. Inspect Columns for Dimensions and Measures
+        # 2. Inspect Columns
         for col in table_info.columns:
-            cube_type = self.TYPE_MAPPING.get(col.data_type, "string")
-            col_desc = ai_descriptions.get(f"{cube_name}.{col.name}", f"Field {col.name} from {table_info.name}.")
-            col_prov = "ai_suggestion" if f"{cube_name}.{col.name}" in ai_descriptions else "schema_fact"
 
-            # Dimensions
+            cube_type = self.TYPE_MAPPING.get(col.data_type, "string")
+
+            col_desc = ai_descriptions.get(
+                f"{cube_name}.{col.name}",
+                f"Field {col.name} from {table_info.name}.",
+            )
+
+            col_prov = (
+                "ai_suggestion"
+                if f"{cube_name}.{col.name}" in ai_descriptions
+                else "schema_fact"
+            )
+
             dimensions.append(
                 SemanticMember(
                     name=col.name,
@@ -345,15 +396,25 @@ class SemanticMetadataGenerator:
                     provenance=col_prov,
                 )
             )
+
             provenance_counts[col_prov] += 1
 
-            # Candidate Measures for Numeric Attributes
-            if cube_type == "number" and not col.is_primary_key and not col.is_foreign_key:
+            # Candidate Measures
+            if (
+                cube_type == "number"
+                and not col.is_primary_key
+                and not col.is_foreign_key
+            ):
+
                 col_lower = col.name.lower()
-                is_metric = any(k in col_lower for k in self.METRIC_KEYWORDS)
+
+                is_metric = any(
+                    keyword in col_lower
+                    for keyword in self.METRIC_KEYWORDS
+                )
 
                 if is_metric:
-                    # Candidate SUM
+
                     measures.append(
                         SemanticMember(
                             name=f"total_{col.name}",
@@ -363,9 +424,9 @@ class SemanticMetadataGenerator:
                             provenance="heuristic_suggestion",
                         )
                     )
+
                     provenance_counts["heuristic_suggestion"] += 1
 
-                    # Candidate AVG
                     measures.append(
                         SemanticMember(
                             name=f"average_{col.name}",
@@ -375,23 +436,30 @@ class SemanticMetadataGenerator:
                             provenance="heuristic_suggestion",
                         )
                     )
+
                     provenance_counts["heuristic_suggestion"] += 1
 
-            # Candidate countDistinct for primary key or distinct IDs
+            # Candidate countDistinct
             if col.is_primary_key:
+
                 measures.append(
                     SemanticMember(
                         name=f"unique_{cube_name}",
                         type="countDistinct",
                         sql=col.name,
-                        description=f"Count of distinct {cube_name} records by {col.name}.",
+                        description=(
+                            f"Count of distinct {cube_name} records "
+                            f"by {col.name}."
+                        ),
                         provenance="heuristic_suggestion",
                     )
                 )
+
                 provenance_counts["heuristic_suggestion"] += 1
 
-        # 3. Detect Relationships from Declared Foreign Keys
+        # 3. Detect Relationships
         for fk in table_info.foreign_keys:
+
             target_table = fk["foreign_table"]
             col_name = fk["column"]
             target_col = fk["foreign_column"]
@@ -404,6 +472,7 @@ class SemanticMetadataGenerator:
                     provenance="schema_fact",
                 )
             )
+
             provenance_counts["schema_fact"] += 1
 
         return SemanticModelCandidate(
@@ -423,11 +492,11 @@ class SemanticMetadataGenerator:
 # ---------------------------------------------------------------------------
 
 class CubeModelGenerator:
-    """Formats candidate models into standard Cube Core YAML files and validates syntax."""
+    """Generates Cube Core YAML files and validates their structure."""
 
     @staticmethod
     def generate_yaml(candidate: SemanticModelCandidate) -> str:
-        """Serializes candidate semantic model into standard Cube YAML."""
+
         cube_dict: dict[str, Any] = {
             "name": candidate.cube_name,
             "description": candidate.description,
@@ -464,14 +533,17 @@ class CubeModelGenerator:
         }
 
         doc = {"cubes": [cube_dict]}
+
         return yaml.dump(doc, sort_keys=False, indent=2)
 
     @staticmethod
     def validate_cube_yaml(yaml_str: str) -> tuple[bool, list[str]]:
-        """Validates Cube YAML structure against Cube Core constraints."""
+
         errors = []
+
         try:
             data = yaml.safe_load(yaml_str)
+
         except Exception as e:
             return False, [f"YAML parse error: {e}"]
 
@@ -479,108 +551,226 @@ class CubeModelGenerator:
             return False, ["Root must contain 'cubes' list"]
 
         cubes = data["cubes"]
+
         if not isinstance(cubes, list) or len(cubes) == 0:
             return False, ["'cubes' must be a non-empty list"]
 
         for cube in cubes:
+
             name = cube.get("name")
+
             if not name or not isinstance(name, str):
                 errors.append("Cube missing valid string 'name'")
 
             if "sql_table" not in cube and "sql" not in cube:
-                errors.append(f"Cube '{name}' missing 'sql_table' or 'sql'")
+                errors.append(
+                    f"Cube '{name}' missing 'sql_table' or 'sql'"
+                )
 
             dims = cube.get("dimensions", [])
-            has_pk = any(d.get("primary_key") is True for d in dims if isinstance(d, dict))
-            if not has_pk:
-                errors.append(f"Cube '{name}' must define at least one primary_key dimension")
 
-            valid_dim_types = {"string", "number", "time", "boolean", "geo"}
+            has_pk = any(
+                d.get("primary_key") is True
+                for d in dims
+                if isinstance(d, dict)
+            )
+
+            if not has_pk:
+                errors.append(
+                    f"Cube '{name}' must define at least one primary_key dimension"
+                )
+
+            valid_dim_types = {
+                "string", "number", "time", "boolean", "geo"
+            }
+
             for d in dims:
+
                 dtype = d.get("type")
+
                 if dtype not in valid_dim_types:
-                    errors.append(f"Dimension '{d.get('name')}' in cube '{name}' has invalid type '{dtype}'")
+                    errors.append(
+                        f"Dimension '{d.get('name')}' in cube '{name}' "
+                        f"has invalid type '{dtype}'"
+                    )
 
             valid_measure_types = {
                 "count", "countDistinct", "sum", "avg", "min", "max",
                 "number", "runningTotal"
             }
+
             measures = cube.get("measures", [])
+
             for m in measures:
+
                 mtype = m.get("type")
+
                 if mtype not in valid_measure_types:
-                    errors.append(f"Measure '{m.get('name')}' in cube '{name}' has invalid type '{mtype}'")
+                    errors.append(
+                        f"Measure '{m.get('name')}' in cube '{name}' "
+                        f"has invalid type '{mtype}'"
+                    )
 
             joins = cube.get("joins", [])
-            valid_relations = {"many_to_one", "one_to_many", "one_to_one"}
+
+            valid_relations = {
+                "many_to_one", "one_to_many", "one_to_one"
+            }
+
             for j in joins:
+
                 rel = j.get("relationship")
+
                 if rel not in valid_relations:
-                    errors.append(f"Join '{j.get('name')}' in cube '{name}' has invalid relationship '{rel}'")
+                    errors.append(
+                        f"Join '{j.get('name')}' in cube '{name}' "
+                        f"has invalid relationship '{rel}'"
+                    )
+
                 if "sql" not in j or not j["sql"]:
-                    errors.append(f"Join '{j.get('name')}' in cube '{name}' missing sql join condition")
+                    errors.append(
+                        f"Join '{j.get('name')}' in cube '{name}' "
+                        f"missing sql join condition"
+                    )
 
         return len(errors) == 0, errors
 
 
 # ---------------------------------------------------------------------------
-# 4. Safe Lifecycle Manager: Review, Staging, Validation, Deployment
+# 4. Safe Lifecycle Manager
 # ---------------------------------------------------------------------------
 
 class ModelLifecycleManager:
-    """Manages the safe lifecycle: discover -> stage -> validate -> review/deploy -> verify."""
+    """
+    Manages the safe lifecycle:
+    discover -> stage -> validate -> review/deploy -> verify.
+
+    On Vercel, use /tmp because the deployed application filesystem
+    is read-only. Files written to /tmp are temporary.
+    """
 
     def __init__(
         self,
-        staging_dir: Path | str = "staged_models",
-        cubes_dir: Path | str = "model/cubes",
+        staging_dir: Path | str | None = None,
+        cubes_dir: Path | str | None = None,
     ):
+
+        is_vercel = os.getenv("VERCEL") == "1"
+
+        if is_vercel:
+            # Vercel serverless writable temporary directories
+            staging_dir = staging_dir or "/tmp/staged_models"
+            cubes_dir = cubes_dir or "/tmp/model/cubes"
+
+        else:
+            # Normal local development directories
+            staging_dir = staging_dir or "staged_models"
+            cubes_dir = cubes_dir or "model/cubes"
+
         self.staging_dir = Path(staging_dir)
         self.cubes_dir = Path(cubes_dir)
+
         self.staging_dir.mkdir(parents=True, exist_ok=True)
         self.cubes_dir.mkdir(parents=True, exist_ok=True)
 
+        logger.info("Model staging directory: %s", self.staging_dir)
+        logger.info("Cube models directory: %s", self.cubes_dir)
+
     def stage_model(self, candidate: SemanticModelCandidate) -> Path:
-        """Generates YAML and saves to staging directory for human or automated review."""
+        """Generates YAML and saves it for review."""
+
         yaml_content = CubeModelGenerator.generate_yaml(candidate)
-        is_valid, errors = CubeModelGenerator.validate_cube_yaml(yaml_content)
+
+        is_valid, errors = CubeModelGenerator.validate_cube_yaml(
+            yaml_content
+        )
+
         if not is_valid:
-            raise ValueError(f"Generated candidate failed validation: {', '.join(errors)}")
+            raise ValueError(
+                f"Generated candidate failed validation: {', '.join(errors)}"
+            )
 
         staged_path = self.staging_dir / f"{candidate.cube_name}.yml"
-        staged_path.write_text(yaml_content, encoding="utf-8")
-        logger.info(f"Model '{candidate.cube_name}' staged successfully at {staged_path}")
+
+        staged_path.write_text(
+            yaml_content,
+            encoding="utf-8",
+        )
+
+        logger.info(
+            "Model '%s' staged successfully at %s",
+            candidate.cube_name,
+            staged_path,
+        )
+
         return staged_path
 
     def deploy_model(self, model_name: str, force: bool = False) -> Path:
-        """Deploys a staged model into production model/cubes/ directory with backup."""
+        """
+        Deploys a staged model into the configured cubes directory.
+
+        On Vercel, this destination is temporary and is NOT a persistent
+        Cube deployment. Use an external persistent deployment workflow
+        for production model updates.
+        """
+
         staged_path = self.staging_dir / f"{model_name}.yml"
+
         if not staged_path.exists():
-            raise FileNotFoundError(f"Staged model not found: {staged_path}")
+            raise FileNotFoundError(
+                f"Staged model not found: {staged_path}"
+            )
 
         yaml_content = staged_path.read_text(encoding="utf-8")
-        is_valid, errors = CubeModelGenerator.validate_cube_yaml(yaml_content)
+
+        is_valid, errors = CubeModelGenerator.validate_cube_yaml(
+            yaml_content
+        )
+
         if not is_valid and not force:
-            raise ValueError(f"Cannot deploy invalid model: {', '.join(errors)}")
+            raise ValueError(
+                f"Cannot deploy invalid model: {', '.join(errors)}"
+            )
 
         target_path = self.cubes_dir / f"{model_name}.yml"
 
-        # Safe backup if replacing existing model
+        # Safe backup
         if target_path.exists():
+
             backup_path = self.cubes_dir / f"{model_name}.yml.bak"
+
             shutil.copy2(target_path, backup_path)
-            logger.info(f"Created backup of existing model at {backup_path}")
+
+            logger.info(
+                "Created backup of existing model at %s",
+                backup_path,
+            )
 
         shutil.copy2(staged_path, target_path)
-        logger.info(f"Successfully deployed {staged_path} to {target_path}")
+
+        logger.info(
+            "Successfully deployed %s to %s",
+            staged_path,
+            target_path,
+        )
+
         return target_path
 
     def rollback_model(self, model_name: str) -> bool:
         """Restores a previous backup if deployment caused regressions."""
+
         target_path = self.cubes_dir / f"{model_name}.yml"
         backup_path = self.cubes_dir / f"{model_name}.yml.bak"
+
         if backup_path.exists():
+
             shutil.copy2(backup_path, target_path)
-            logger.info(f"Rolled back {model_name} from backup")
+
+            logger.info(
+                "Rolled back %s from backup",
+                model_name,
+            )
+
             return True
+
         return False
