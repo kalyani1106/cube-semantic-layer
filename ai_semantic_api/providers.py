@@ -267,7 +267,7 @@ class GeminiProvider(BaseAIProvider):
             try:
                 from google import genai
                 from google.genai import types
-                timeout_ms = min(max(int(self.timeout), 5), 15) * 1000
+                timeout_ms = min(max(int(self.timeout), 5), 25) * 1000
                 self._client = genai.Client(
                     api_key=self.api_key,
                     http_options=types.HttpOptions(timeout=timeout_ms),
@@ -279,7 +279,7 @@ class GeminiProvider(BaseAIProvider):
                 ) from e
         return self._client
 
-    FREE_TIER_FALLBACK_MODELS = ("gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.5-flash")
+    FREE_TIER_FALLBACK_MODELS = ("gemini-flash-lite-latest", "gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3.5-flash")
 
     def plan_query(self, question: str, system_prompt: str) -> QueryPlan:
         from google.genai import types
@@ -357,19 +357,19 @@ class GeminiProvider(BaseAIProvider):
                         ) from exc
                 except ServerError as exc:
                     last_server_error = exc
+                    if attempt == 0:
+                        logger.warning(
+                            "Gemini ServerError on %s (503 high demand), retrying in 0.8s...",
+                            target_model,
+                        )
+                        time.sleep(0.8)
+                        continue
                     if not is_last_model:
                         logger.warning(
                             "Gemini ServerError on %s (503 high demand), failing over to next free-tier model...",
                             target_model,
                         )
                         break
-                    if attempt == 0:
-                        logger.warning(
-                            "Gemini ServerError on %s (503 high demand), retrying in 1.0s...",
-                            target_model,
-                        )
-                        time.sleep(1.0)
-                        continue
                     break
                 except Exception as exc:
                     err_lower = str(exc).lower()
