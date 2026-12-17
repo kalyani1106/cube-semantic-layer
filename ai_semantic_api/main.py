@@ -157,8 +157,8 @@ schema_discoverer = SchemaDiscoverer(
 )
 semantic_generator = SemanticMetadataGenerator()
 lifecycle_manager = ModelLifecycleManager(
-    staging_dir=ROOT / "staged_models",
-    cubes_dir=ROOT / "model" / "cubes",
+    staging_dir="/tmp/staged_models",
+    cubes_dir="/tmp/model/cubes",
 )
 
 app = FastAPI(
