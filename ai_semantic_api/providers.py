@@ -245,11 +245,11 @@ class GeminiProvider(BaseAIProvider):
     def __init__(
         self,
         api_key: str | None = None,
-        model_name: str = "gemini-flash-latest",
+        model_name: str = "gemini-3.5-flash-lite",
         timeout: int = 60,
     ):
         self.api_key = api_key if api_key is not None else os.getenv("GEMINI_API_KEY", "")
-        self.model_name = model_name or os.getenv("GEMINI_MODEL", "gemini-flash-latest")
+        self.model_name = model_name or os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
         self.timeout = timeout
         self._client = None
 
@@ -279,7 +279,7 @@ class GeminiProvider(BaseAIProvider):
                 ) from e
         return self._client
 
-    FREE_TIER_FALLBACK_MODELS = ("gemini-flash-lite-latest", "gemini-3.5-flash-lite")
+    FREE_TIER_FALLBACK_MODELS = ("gemini-flash-lite-latest", "gemini-3.5-flash-lite", "gemini-3.5-flash")
 
     def plan_query(self, question: str, system_prompt: str) -> QueryPlan:
         from google.genai import types
@@ -297,6 +297,7 @@ class GeminiProvider(BaseAIProvider):
         last_rate_limit_error: Exception | None = None
         last_server_error: Exception | None = None
         last_timeout_error: Exception | None = None
+        last_not_found_error: Exception | None = None
 
         for idx, target_model in enumerate(candidate_models):
             is_last_model = idx == len(candidate_models) - 1
@@ -315,6 +316,7 @@ class GeminiProvider(BaseAIProvider):
                     last_rate_limit_error = None
                     last_server_error = None
                     last_timeout_error = None
+                    last_not_found_error = None
                     break
                 except ClientError as exc:
                     err_msg = str(exc)
@@ -332,6 +334,13 @@ class GeminiProvider(BaseAIProvider):
                             detail="Gemini API rate limit exceeded. Please retry later.",
                         ) from exc
                     elif "404" in err_msg or "NOT_FOUND" in err_msg:
+                        last_not_found_error = exc
+                        if not is_last_model:
+                            logger.warning(
+                                "Gemini model '%s' not found/available; failing over to next free-tier model...",
+                                target_model,
+                            )
+                            break
                         raise HTTPException(
                             status_code=502,
                             detail=f"Gemini model '{target_model}' is not available or deprecated on the free tier: {err_msg}",
@@ -379,7 +388,7 @@ class GeminiProvider(BaseAIProvider):
                         detail=f"Gemini request failed: {exc}",
                     ) from exc
 
-            if last_rate_limit_error is None and last_server_error is None and last_timeout_error is None:
+            if last_rate_limit_error is None and last_server_error is None and last_timeout_error is None and last_not_found_error is None:
                 break
 
         if last_rate_limit_error is not None:
@@ -426,7 +435,7 @@ def get_ai_provider(
     if provider_type == "gemini":
         return GeminiProvider(
             api_key=gemini_key or os.getenv("GEMINI_API_KEY", ""),
-            model_name=gemini_model or os.getenv("GEMINI_MODEL", "gemini-flash-latest"),
+            model_name=gemini_model or os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"),
         )
     elif provider_type == "openai":
         return OpenAIProvider(
